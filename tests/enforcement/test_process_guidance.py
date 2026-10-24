@@ -71,9 +71,7 @@ def test_forbidden_process_examples_are_rejected(sources, pattern):
     assert pattern in (ROOT / "docs/filesystem-lifecycle.md").read_text()
 
 
-@pytest.mark.parametrize(
-    "path", ["AGENTS.md", "openspec/config.yaml", "docs/filesystem-lifecycle.md"]
-)
+@pytest.mark.parametrize("path", ["AGENTS.md", "docs/filesystem-lifecycle.md"])
 def test_project_guidance_selects_process_and_filesystem_owners(path):
     text = (ROOT / path).read_text()
     for token in (

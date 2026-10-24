@@ -116,10 +116,17 @@ class CrossReferenceTests(unittest.TestCase):
         self.assertIn("OwnedStream", text)
         self.assertIn("closefd=False", text)
 
-    def test_openspec_config_states_the_rule(self) -> None:
+    def test_openspec_config_references_existing_policy_documents(self) -> None:
         text = (_REPO / "openspec" / "config.yaml").read_text(encoding="utf-8")
-        self.assertIn("docs/filesystem-lifecycle.md", text)
-        self.assertIn("docker.filesystem", text)
+        # Planning context delegates policy; it need not duplicate API rules.
+        for path in (
+            "AGENTS.md",
+            "docs/filesystem-lifecycle.md",
+            "docs/process-lifecycle.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, text)
+                self.assertTrue((_REPO / path).is_file(), path)
 
     def test_assembler_doc_links_the_guide(self) -> None:
         text = (_REPO / "docs" / "npm-environment-assembler.md").read_text(
