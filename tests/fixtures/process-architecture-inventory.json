@@ -2180,7 +2180,7 @@
     "docker/versioning/assembly_activity.py": "03f2d099868e907ae552f89e5ca5558fd6dc26f766efd18fecffc13df20fea3e",
     "docker/versioning/build_cache.py": "5a27ddf8f9dd04914b4dbba11ea28cd1652a2f8abaa2c988479730a8b50bcdfa",
     "docker/versioning/build_cleanup.py": "8e0cf17a3296255393b3fc4c0ef5c7bb6e77085451f256920d82c95397352427",
-    "docker/versioning/build_context_confinement.py": "eceabc413e98a9f76620497ed5bc19374c4c6e127708b997a562ff914e814255",
+    "docker/versioning/build_context_confinement.py": "3731b6d6b0cf046f5e44ba9bef57467b4e65ee006280e84a6291725a7d6c804e",
     "docker/versioning/build_generations.py": "1125225df67ec40e8712afc56cd70ab26ec1c8188716689aa0a27c7a5a23760a",
     "docker/versioning/build_materialization.py": "6d34f9377a889865ae284b62c7afd7f9014ade834c6ce2ddcc9d32e03b19172e",
     "docker/versioning/build_orchestration.py": "afae5a25741af6ed834208cbf1b8d5c3d6dc4e6c7987b5f7a55ae9190cad11ba",

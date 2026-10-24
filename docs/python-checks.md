@@ -120,9 +120,12 @@ exit "$status"
 ```
 
 Do not use a `tee`/filter/upload exit status as the gate result. Keep the full
-log while diagnosing and summarizing. Durable evidence records the source
-fingerprint, commands, environment, actual statuses/counts, warnings and
-limitations; it does not depend on temporary paths or permanently stored logs.
+log while diagnosing and summarizing. Local evidence under the ephemeral,
+Git-ignored `docs/verification/<change>/` tree records the source fingerprint,
+commands, environment, actual statuses/counts, warnings and limitations while
+needed. Neither summaries nor logs are committed or required permanently.
+See the testing guide for confirmed archive-time cleanup and baseline protection;
+these data never become source-fingerprint or Docker-context inputs.
 
 ### Independent GitHub verification
 

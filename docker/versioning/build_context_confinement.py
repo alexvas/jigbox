@@ -5,7 +5,16 @@ unless an applicable ``.dockerignore`` excludes it.  The reviewed
 ``docker-constructor.toml`` and its fixed machine-local companion
 ``docker-constructor.local.toml`` are host-only inputs and must never enter a
 build context, regardless of where the selected project lives or which context
-the caller chooses.
+the caller chooses. The selected project's entire ``docs/verification`` tree
+is ephemeral host-only state, independent of change names or payload filenames.
+It is excluded even before it exists; a context rooted inside it is rejected.
+Verification and every existing ancestor must be real directories, not symlinks.
+Non-following metadata inspection errors fail closed before build effects;
+missing directories are permitted without skipping their existing ancestors.
+This restriction does not change configuration-document symlink handling.
+Protected context-relative paths must also be literal Docker ignore rules:
+leading comment/negation markers, glob/escape syntax, line breaks and boundary
+whitespace are rejected during planning rather than guessed at or transmitted.
 
 This module owns that enforcement.  It:
 
@@ -27,6 +36,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,14 +70,14 @@ class BuildContextConfinement:
     """Canonical resolved Dockerfile whose bytes are copied; ``None`` when inactive."""
 
     relative_documents: tuple[str, ...]
-    """Exact lexical context-relative paths of the fixed documents to exclude."""
+    """Lexical context-relative protected entries, including verification state."""
 
     seed_rules: tuple[str, ...]
     """Existing applicable ignore rules, preserved verbatim."""
 
     @property
     def active(self) -> bool:
-        """True when at least one fixed document is inside the context."""
+        """True when at least one protected entry is inside the context."""
         return bool(self.relative_documents)
 
 
@@ -101,6 +111,58 @@ def _lexical_absolute(path: Path) -> Path:
         raise ConfinementError(
             f"cannot derive a lexical path for {path!r}: {exc}"
         ) from exc
+
+
+def _validate_verification_ancestors(verification: Path) -> None:
+    """Inspect root-to-leaf without following symlinks or reading payloads.
+
+    Check existing ancestors even when descendants are absent. Root-first order
+    rejects an unsafe ancestor before inspecting a path through it. This is a
+    planning-time check, not a lock against concurrent filesystem replacement.
+    """
+    for entry in (*reversed(verification.parents), verification):
+        try:
+            metadata = entry.lstat()
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as exc:
+            raise ConfinementError(
+                f"cannot inspect verification directory ancestor {entry}: {exc}"
+            ) from exc
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ConfinementError(
+                f"verification path and ancestors must be non-symlink directories: {entry}"
+            )
+
+
+def _literal_ignore_rule(relative: str) -> str:
+    """Accept only context-relative paths emitted literally by Docker.
+
+    Do not guess at escaping across Docker's comment/negation preprocessing and
+    glob matcher. Unsupported syntax fails during planning, not after context
+    transmission. Interior ordinary spaces and non-special Unicode are literal.
+    """
+    try:
+        relative.encode("utf-8")
+    except UnicodeError as exc:
+        raise ConfinementError(
+            f"cannot encode protected path as a literal Docker ignore rule: {relative!r}"
+        ) from exc
+    path = Path(relative)
+    if (
+        not relative
+        or relative != relative.strip()
+        or relative.startswith(("#", "!", "\ufeff"))
+        or any(char in relative for char in "\\*?[]\r\n\0")
+        or path.is_absolute()
+        or ".." in path.parts
+        or relative != path.as_posix()
+        or relative == "."
+    ):
+        raise ConfinementError(
+            f"cannot encode protected path as a literal Docker ignore rule: {relative!r}"
+        )
+    return relative
 
 
 def _context_relative(path: Path, context: Path) -> str | None:
@@ -170,9 +232,13 @@ def plan_build_context_confinement(
 ) -> BuildContextConfinement:
     """Derive and validate build-context confinement without side effects.
 
-    Returns an inactive plan when neither fixed document is contained by the
-    effective context.  Raises :class:`ConfinementError` when containment
-    cannot be determined or the Dockerfile/ignore rules cannot be read safely.
+    Returns an inactive plan when no protected project entry is contained by the
+    effective context. Verification and all existing ancestors are inspected
+    without following symlinks: missing directories are allowed, but symlinks,
+    non-directories and inspection failures raise :class:`ConfinementError`
+    before build effects. Rejects a context rooted within verification state.
+    Also raises when containment or Dockerfile/ignore rules cannot be read safely.
+    These ancestor restrictions apply only to verification protection.
 
     Containment is decided from each document's *lexical* absolute context
     entry, never its resolved target: Docker transmits the entry Docker would
@@ -182,6 +248,8 @@ def plan_build_context_confinement(
     decision.
     """
     inventory = Path(inventory_path)
+    verification = _lexical_absolute(inventory.parent / "docs" / "verification")
+    _validate_verification_ancestors(verification)
     raw_context = Path(context) if context is not None else inventory.parent
     context_root = _canonical(raw_context)
     # Docker is handed the context path the caller supplied, and entries are
@@ -195,8 +263,12 @@ def plan_build_context_confinement(
         else (context_root, lexical_context)
     )
 
+    if any(root.is_relative_to(verification) for root in context_roots):
+        raise ConfinementError("build context cannot be inside docs/verification")
+
     documents: list[str] = []
     for candidate in (
+        verification,
         inventory,
         resolve_local_companion_path(inventory),
     ):
@@ -207,7 +279,7 @@ def plan_build_context_confinement(
             if relative is not None:
                 break
         if relative is not None and relative not in documents:
-            documents.append(relative)
+            documents.append(_literal_ignore_rule(relative))
 
     if not documents:
         return BuildContextConfinement(context_root, None, None, (), ())
@@ -254,9 +326,15 @@ def confinement_ignore_rules(confinement: BuildContextConfinement) -> tuple[str,
 
     The forced exclusions are appended last so that Docker's last-match-wins
     semantics make them immune to earlier user negation patterns such as
-    ``!docker-constructor.local.toml``.
+    ``!docker-constructor.local.toml``. Forced paths are validated as literal
+    rules, never interpolated as untrusted comment/negation/glob syntax.
+    Planning performs the same check before any build effects; materialization
+    also validates constructed plans before allocating output state.
     """
-    rules = [*confinement.seed_rules, *confinement.relative_documents]
+    forced = tuple(
+        _literal_ignore_rule(path) for path in confinement.relative_documents
+    )
+    rules = [*confinement.seed_rules, *forced]
     return tuple(rule for rule in rules if rule.strip())
 
 
@@ -272,6 +350,7 @@ def materialize_build_context_confinement(
     """
     if not confinement.active or confinement.dockerfile_source is None:
         raise ConfinementError("confinement is not active")
+    body = "\n".join(confinement_ignore_rules(confinement)) + "\n"
     try:
         directory = Path(tempfile.mkdtemp(prefix="build-context-", dir=generated_root))
     except OSError as exc:
@@ -289,7 +368,6 @@ def materialize_build_context_confinement(
         dockerfile = directory / name
         _write_private(dockerfile, confinement.dockerfile_source.read_bytes())
         ignorefile = directory / (dockerfile.name + ".dockerignore")
-        body = "\n".join(confinement_ignore_rules(confinement)) + "\n"
         _write_private(ignorefile, body.encode("utf-8"))
         return MaterializedConfinement(directory, dockerfile, ignorefile)
     except (OSError, ConfinementError) as exc:

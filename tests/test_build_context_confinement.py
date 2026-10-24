@@ -87,7 +87,12 @@ class _CapturingRunner:
 
 def _docker_match(pattern: str, relative: str) -> bool:
     """Approximate Docker's ``filepath.Match`` for the patterns used here."""
-    return fnmatch.fnmatch(relative, pattern)
+    # A directory exclusion also excludes its descendants in Docker contexts.
+    return any(
+        fnmatch.fnmatch(str(entry), pattern.rstrip("/"))
+        for entry in (Path(relative), *Path(relative).parents)
+        if str(entry) != "."
+    )
 
 
 def _docker_ignored(patterns: list[str], relative: str) -> bool:
@@ -507,6 +512,368 @@ class TestIgnoreRulePreservation(_ConfinementHarness):
         self.assertNotIn("root-only-rule", rules)
 
 
+class TestEphemeralVerification(_ConfinementHarness):
+    """The generic project-local verification tree never enters a build."""
+
+    def test_all_changes_and_payload_names_are_confined(self) -> None:
+        for specific in (False, True):
+            with self.subTest(dockerfile_specific=specific):
+                project = self._make_project(
+                    relative=f"project-{specific}",
+                    root_ignore="!docs/verification/**\n",
+                    dockerfile_ignore="!docs/verification/**\n" if specific else None,
+                )
+                (project / "Dockerfile").write_text("FROM scratch\nCOPY . /payload\n")
+                observed = []
+
+                def on_call(argv, observed=observed):
+                    _, ignorefile = self._generated_paths(argv)
+                    rules = ignorefile.read_text().splitlines()
+                    for payload in (
+                        "docs/verification/change-a/evidence/local-companion.baseline",
+                        "docs/verification/change-b/p1.md",
+                        "docs/verification/change-b/unknown-future-payload",
+                        "docs/verification/change-a/evidence/full.log",
+                    ):
+                        self.assertTrue(_docker_ignored(rules, payload), payload)
+                    self.assertFalse(_docker_ignored(rules, "docs/testing.md"))
+                    observed.append(rules)
+
+                result = self._orchestrate(
+                    project, runner=_CapturingRunner(on_call=on_call)
+                )
+                self.assertEqual(ExitKind.SUCCESS, result.exit_kind, result.message)
+                self.assertEqual(1, len(observed))
+
+    def test_ancestor_context_uses_generic_project_relative_exclusion(self) -> None:
+        project = self._make_project(relative="nested/project")
+
+        def on_call(argv):
+            _, ignorefile = self._generated_paths(argv)
+            rules = ignorefile.read_text().splitlines()
+            self.assertIn("nested/project/docs/verification", rules)
+            self.assertTrue(
+                _docker_ignored(
+                    rules, "nested/project/docs/verification/any-change/p1.md"
+                )
+            )
+
+        result = self._orchestrate(
+            project, context=str(self.base), runner=_CapturingRunner(on_call=on_call)
+        )
+        self.assertEqual(ExitKind.SUCCESS, result.exit_kind, result.message)
+
+    def test_context_inside_verification_fails_before_effects(self) -> None:
+        project = self._make_project()
+        for suffix in ("", "change-a/evidence"):
+            with self.subTest(suffix=suffix):
+                context = project / "docs/verification" / suffix
+                runner = _CapturingRunner()
+                result = self._orchestrate(project, context=str(context), runner=runner)
+                self.assertIn(result.exit_kind, (ExitKind.CONFIG, ExitKind.OPERATIONAL))
+                self.assertEqual([], runner.calls)
+                self._assert_no_generated_state()
+
+    def test_context_symlink_into_verification_is_rejected(self) -> None:
+        project = self._make_project()
+        protected = project / "docs/verification"
+        protected.mkdir(parents=True)
+        alias = self.base / "alias"
+        alias.symlink_to(protected, target_is_directory=True)
+        runner = _CapturingRunner()
+        result = self._orchestrate(project, context=str(alias), runner=runner)
+        self.assertEqual(ExitKind.CONFIG, result.exit_kind, result.message)
+        self.assertEqual([], runner.calls)
+
+    def _assert_verification_rejected(
+        self, project, *, context=None, inventory_unreadable=False
+    ) -> None:
+        with (
+            mock.patch.object(confinement_module, "_canonical") as resolve,
+            self.assertRaisesRegex(ConfinementError, "verification"),
+        ):
+            plan_build_context_confinement(
+                inventory_path=project / _REVIEWED_NAME,
+                context=str(context or project),
+                dockerfile=str(project / "Dockerfile"),
+            )
+        resolve.assert_not_called()
+        runner = _CapturingRunner()
+        materialize = mock.Mock()
+        publish = mock.Mock()
+        with (
+            mock.patch.object(confinement_module.tempfile, "mkdtemp") as generated,
+            mock.patch(
+                "docker.versioning.build_orchestration.materialize_build_context_confinement"
+            ) as confinement,
+        ):
+            result = self._orchestrate(
+                project,
+                context=str(context or project),
+                runner=runner,
+                materialize=materialize,
+                publish=publish,
+            )
+        self.assertEqual(ExitKind.CONFIG, result.exit_kind, result.message)
+        if not inventory_unreadable:
+            self.assertIn("verification", result.message)
+        self.assertIsNone(result.process_result)
+        self.assertEqual([], runner.calls)
+        materialize.assert_not_called()
+        publish.assert_not_called()
+        confinement.assert_not_called()
+        generated.assert_not_called()
+        self._assert_no_generated_state()
+
+    def test_verification_symlink_is_rejected(self) -> None:
+        project = self._make_project()
+        outside = self.base / "outside-verification"
+        outside.mkdir()
+        (project / "docs").mkdir()
+        (project / "docs/verification").symlink_to(outside, target_is_directory=True)
+
+        self._assert_verification_rejected(project)
+
+    def test_external_verification_target_inside_context_is_rejected(self) -> None:
+        project = self._make_project()
+        outside = self.base / "external-context"
+        target = outside / "payloads"
+        target.mkdir(parents=True)
+        (project / "docs").mkdir()
+        (project / "docs/verification").symlink_to(target, target_is_directory=True)
+        self._assert_verification_rejected(project, context=outside)
+
+    def test_symlinked_docs_is_rejected_even_when_verification_is_absent(self) -> None:
+        project = self._make_project()
+        outside = self.base / "external-docs"
+        outside.mkdir()
+        (project / "docs").symlink_to(outside, target_is_directory=True)
+        self._assert_verification_rejected(project)
+
+    def test_symlinked_higher_ancestors_are_rejected(self) -> None:
+        project = self._make_project(relative="real/project")
+        alias = self.base / "alias"
+        alias.symlink_to(project.parent, target_is_directory=True)
+        self._assert_verification_rejected(alias / "project")
+
+    def test_dangling_symlinks_are_rejected(self) -> None:
+        for entry in ("docs", "docs/verification"):
+            with self.subTest(entry=entry):
+                project = self._make_project(relative=entry.replace("/", "-"))
+                link = project / entry
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(self.base / "nonexistent", target_is_directory=True)
+                self._assert_verification_rejected(project)
+
+    def test_non_directory_entries_are_rejected(self) -> None:
+        for entry in ("docs", "docs/verification"):
+            with self.subTest(entry=entry):
+                project = self._make_project(relative=entry.replace("/", "-"))
+                path = project / entry
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("synthetic non-directory")
+                self._assert_verification_rejected(project)
+
+    def test_non_directory_higher_ancestor_is_rejected(self) -> None:
+        parent = self.base / "not-a-directory"
+        parent.write_text("synthetic non-directory")
+        self._assert_verification_rejected(
+            parent / "project", context=self.base, inventory_unreadable=True
+        )
+
+    def test_dangling_higher_ancestor_is_rejected(self) -> None:
+        alias = self.base / "dangling-ancestor"
+        alias.symlink_to(self.base / "absent", target_is_directory=True)
+        self._assert_verification_rejected(
+            alias / "project", context=self.base, inventory_unreadable=True
+        )
+
+    def test_inspection_errors_are_rejected_at_every_level(self) -> None:
+        project = self._make_project()
+        verification = project / "docs/verification"
+        original = Path.lstat
+        for target in (verification, *verification.parents):
+            for code in (errno.EACCES, errno.EIO, errno.ENOTDIR, None):
+                with self.subTest(target=target, errno=code):
+
+                    def inspect(path, *args, target=target, code=code, **kwargs):
+                        if path == target:
+                            if code is None:
+                                raise ValueError("synthetic invalid inspection path")
+                            raise OSError(code, "synthetic inspection failure")
+                        return original(path, *args, **kwargs)
+
+                    with mock.patch.object(Path, "lstat", inspect):
+                        self._assert_verification_rejected(project)
+
+    def test_missing_directories_still_inspect_all_ancestors(self) -> None:
+        project = self._make_project()
+        verification = project / "docs/verification"
+        original = Path.lstat
+        inspected = []
+
+        def inspect(path, *args, **kwargs):
+            inspected.append(path)
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "lstat", inspect):
+            plan = plan_build_context_confinement(
+                inventory_path=project / _REVIEWED_NAME,
+                context=None,
+                dockerfile=None,
+            )
+        self.assertEqual([*reversed(verification.parents), verification], inspected)
+        self.assertIn("docs/verification", plan.relative_documents)
+
+    def test_existing_verification_directory_in_root_and_ancestor_contexts(
+        self,
+    ) -> None:
+        project = self._make_project()
+        verification = project / "docs/verification"
+        (verification / "synthetic-change").mkdir(parents=True)
+        for context in (project, self.base):
+            with (
+                self.subTest(context=context),
+                mock.patch.object(
+                    Path, "iterdir", side_effect=AssertionError("no payload traversal")
+                ),
+                mock.patch.object(
+                    Path, "read_bytes", side_effect=AssertionError("no payload reads")
+                ),
+            ):
+                plan = plan_build_context_confinement(
+                    inventory_path=project / _REVIEWED_NAME,
+                    context=str(context),
+                    dockerfile=str(project / "Dockerfile"),
+                )
+            self.assertIn(
+                verification.relative_to(context).as_posix(), plan.relative_documents
+            )
+
+    def test_ancestor_context_rejects_nonliteral_protected_paths_before_effects(
+        self,
+    ) -> None:
+        for prefix in (
+            "#project",
+            "\ufeffproject",
+            "!project",
+            "star*project",
+            "question?project",
+            "bracket[abc]project",
+            "closing]project",
+            "back\\slash",
+            "project\ninjected",
+            "project\rinjected",
+            " leading-space",
+        ):
+            for specific in (False, True):
+                with self.subTest(prefix=prefix, specific=specific):
+                    name = prefix + str(specific)
+                    project = self._make_project(
+                        relative=name,
+                        root_ignore="!**\n",
+                        dockerfile_ignore="!**\n" if specific else None,
+                    )
+                    with self.assertRaisesRegex(ConfinementError, "literal Docker"):
+                        plan_build_context_confinement(
+                            inventory_path=project / _REVIEWED_NAME,
+                            context=str(self.base),
+                            dockerfile=str(project / "Dockerfile"),
+                        )
+                    runner = _CapturingRunner()
+                    materialize = mock.Mock()
+                    publish = mock.Mock()
+                    with (
+                        mock.patch.object(
+                            confinement_module.tempfile, "mkdtemp"
+                        ) as generated,
+                        mock.patch(
+                            "docker.versioning.build_orchestration.materialize_build_context_confinement"
+                        ) as confinement,
+                    ):
+                        result = self._orchestrate(
+                            project,
+                            context=str(self.base),
+                            runner=runner,
+                            materialize=materialize,
+                            publish=publish,
+                        )
+                    self.assertEqual(ExitKind.CONFIG, result.exit_kind, result.message)
+                    self.assertIn("literal Docker", result.message)
+                    self.assertEqual([], runner.calls)
+                    self.assertIsNone(result.process_result)
+                    materialize.assert_not_called()
+                    publish.assert_not_called()
+                    confinement.assert_not_called()
+                    generated.assert_not_called()
+                    self._assert_no_generated_state()
+
+    def test_special_project_name_is_safe_when_not_in_relative_exclusion(self) -> None:
+        project = self._make_project(relative="#project![*]")
+        result = self._orchestrate(project)
+        self.assertEqual(ExitKind.SUCCESS, result.exit_kind, result.message)
+
+    def test_rule_emitter_and_materializer_reject_unsafe_constructed_plans(
+        self,
+    ) -> None:
+        from dataclasses import replace
+
+        project = self._make_project()
+        plan = plan_build_context_confinement(
+            inventory_path=project / _REVIEWED_NAME, context=None, dockerfile=None
+        )
+        for relative in (
+            "#project/docs/verification",
+            "\ufeffproject/docs/verification",
+            "!project/docs/verification",
+            "project*/docs/verification",
+            "project?/docs/verification",
+            "project[abc]/docs/verification",
+            "project\\name/docs/verification",
+            "docs/verification\n!**",
+            "docs/verification\r!**",
+            " docs/verification",
+            "docs/verification ",
+            "../escape",
+            "/absolute",
+            "project\udcff/docs/verification",
+            "docs/verification\0",
+        ):
+            with self.subTest(relative=relative):
+                unsafe = replace(plan, relative_documents=(relative,))
+                with self.assertRaises(ConfinementError):
+                    confinement_ignore_rules(unsafe)
+                with mock.patch.object(
+                    confinement_module.tempfile, "mkdtemp"
+                ) as generated:
+                    with self.assertRaises(ConfinementError):
+                        materialize_build_context_confinement(
+                            unsafe, generated_root=self.base
+                        )
+                    generated.assert_not_called()
+                self._assert_no_generated_state()
+
+    def test_literal_spaces_unicode_and_inner_comment_characters_remain_valid(
+        self,
+    ) -> None:
+        project = self._make_project(relative="project name-é#tag!literal")
+        plan = plan_build_context_confinement(
+            inventory_path=project / _REVIEWED_NAME,
+            context=str(self.base),
+            dockerfile=str(project / "Dockerfile"),
+        )
+        relative = "project name-é#tag!literal/docs/verification"
+        self.assertIn(relative, confinement_ignore_rules(plan))
+
+    def test_repository_guards_cover_entire_verification_tree(self) -> None:
+        self.assertIn(
+            "/docs/verification/", (REPO_ROOT / ".gitignore").read_text().splitlines()
+        )
+        self.assertIn(
+            "docs/verification/", (REPO_ROOT / ".dockerignore").read_text().splitlines()
+        )
+
+
 class TestFailClosed(_ConfinementHarness):
     """Task 4.5 item 8: unsafe confinement never invokes Docker."""
 
@@ -724,7 +1091,9 @@ class TestUnitPlanning(unittest.TestCase):
             "project/docker-constructor.toml",
             "project/docker-constructor.local.toml",
         )
-        self.assertEqual(expected, plan.relative_documents)
+        self.assertEqual(
+            ("project/docs/verification", *expected), plan.relative_documents
+        )
         self.assertEqual(expected, confinement_ignore_rules(plan)[-2:])
 
     def test_symlinked_dockerfile_uses_requested_ignore_file(self) -> None:

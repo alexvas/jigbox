@@ -26,10 +26,21 @@ commit or branch-protection configuration is implied by this rule.
 ## Verification evidence
 
 Store verification results and implementation evidence separately from
-specification files. Keep durable evidence concise and self-contained: checked
-revision or source-state fingerprint, exact commands, relevant environment,
-exit statuses, result counts, significant warnings, and limitations. Historical
-results describe only their checked source state; changes require fresh checks.
+specification files, locally under `docs/verification/<change>/`. The entire
+`docs/verification/` tree is ephemeral: never stage or commit it, including
+summaries, inventories, runbooks, baselines and raw logs. Root Git/Docker ignore
+rules and production build-context confinement protect this generic project-local
+tree; a local ignore file is not the repository's privacy boundary.
+
+While results are needed, keep the local summary concise and self-contained:
+checked revision or source-state fingerprint, exact commands, relevant
+environment, exit statuses, result counts, significant warnings and limitations.
+Results describe only their checked source state; changes require fresh checks.
+Exclude generated verification data from source fingerprints. Permanent storage
+of old results is not required. After successful archive, offer to clean only
+that change's verification directory, with separate explicit confirmation of
+the exact path. Never delete automatically, follow symlinks, remove another
+change's data or discard a baseline still needed for preservation verification.
 
 Capture complete test stdout/stderr temporarily for failure diagnosis and
 summary preparation, preserving the runner's exit status. Full logs need not

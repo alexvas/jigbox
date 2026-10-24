@@ -9,3 +9,6 @@ docker-constructor.local.toml
 # itself is tracked via .docker-local/.gitkeep so the optional Dockerfile
 # COPY never fails when trust is disabled.
 .docker-local/corporate-ca-bundle.crt
+
+# Ephemeral local verification data, including summaries, baselines and logs.
+/docs/verification/

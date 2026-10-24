@@ -146,6 +146,34 @@ Archive a completed change in the experimental workflow.
    - Spec sync status (synced / sync skipped / no delta specs)
    - Note about any warnings (incomplete artifacts/tasks)
 
+7. **Offer optional cleanup of ephemeral verification data**
+
+   Follow the maintained repository-root contract in
+   `docs/testing.md#verification-archive-cleanup-contract`. This generated
+   workflow is only an adapter; after `openspec init/update`, reapply this
+   custom step and contract reference in both archive instructions and run
+   the enforcement check documented there before using archive cleanup.
+
+   Only after archive succeeds, identify the implementation repository separately
+   from a standalone planning store. Its local verification data lives at
+   `<implementation-root>/docs/verification/<original-change-name>/`; do not
+   derive a deletion target from a store root or the dated archive target.
+   If the implementation root is unknown, ask or skip cleanup. Verification
+   summaries, inventories, runbooks, baselines and logs are local ephemeral data,
+   not files to commit or move into the OpenSpec archive.
+
+   Offer **Keep** (default) or **Delete this exact directory**, showing the full
+   path. Archive confirmation is NOT deletion permission. Before deletion, require
+   separate explicit confirmation, verify the candidate is a real directory
+   beneath the verified repository's `docs/verification/`, and reject symlinked
+   or ambiguous candidates/ancestors. Protect any baseline still needed for an
+   unfinished preservation comparison; archiving with incomplete tasks does not
+   prove it is disposable. Do not delete other changes' data, use broad masks,
+   force deletion, or clean automatically. Report cleanup separately from archive
+   success; a missing directory is a no-op. No cleanup command runs on this step
+   without that explicit approval. If data is removed, future verification must
+   run afresh rather than depend on archived logs or treat absence as success.
+
 **Output On Success**
 
 ```markdown
@@ -220,3 +248,4 @@ Target archive directory already exists.
 - Existing CLI checks, resolved paths, prompts, and command contracts are unchanged
 - Artifact rules constrain only the specs being written and are never operation guidance
 - Never copy runtime context, operation guidance, or artifact-rule text verbatim into output files
+- Never commit or archive local `docs/verification/` data; its cleanup is optional and separately confirmed after successful archive

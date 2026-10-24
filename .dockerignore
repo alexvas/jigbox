@@ -9,3 +9,5 @@
 # in depth for this repository's own default context only.
 docker-constructor.toml
 docker-constructor.local.toml
+# Local verification data is never an image build input.
+docs/verification/
