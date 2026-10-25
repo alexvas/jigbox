@@ -76,23 +76,23 @@ Deliverables: baseline, inventory and audit review. Dependency: none.
 
 ### RED
 
-- [ ] 1.1 Establish the audit rejection criteria by evaluating a deliberately incomplete copy of an inventory containing only direct time-call matches; completion criterion: a local RED record identifies the missing transitive callers and at least one non-executable false positive, and rejects that inventory as incomplete.
+- [x] 1.1 Establish the audit rejection criteria by evaluating a deliberately incomplete copy of an inventory containing only direct time-call matches; completion criterion: a local RED record identifies the missing transitive callers and at least one non-executable false positive, and rejects that inventory as incomplete.
 
 ### GREEN
 
-- [ ] 1.2 Record the current source/environment baseline; completion criterion: the local baseline names revision, source fingerprint excluding verification data, worktree state, Python/Node/npm versions and prerequisite availability, and explicitly labels earlier reported results as historical.
-- [ ] 1.3 Enumerate direct timing sites throughout `tests/`; completion criterion: the inventory includes reviewed searches for clock APIs, deadlines/budgets, sleeps, waits/joins, timeout doubles and existing timing fixtures, with every match assigned a test or non-executable identity.
-- [ ] 1.4 Trace timing behavior through shared helpers and fixtures to their test callers; completion criterion: every timing-bearing shared helper has its caller set recorded, and newly discovered callers appear in the inventory even without direct clock references.
-- [ ] 1.5 Classify and assign each candidate to a migration phase or retention category; completion criterion: every row uses an allowed classification, identifies the proof to preserve and has a specific mechanism or retention reason, including materially different parameter cases.
+- [x] 1.2 Record the current source/environment baseline; completion criterion: the local baseline names revision, source fingerprint excluding verification data, worktree state, Python/Node/npm versions and prerequisite availability, and explicitly labels earlier reported results as historical.
+- [x] 1.3 Enumerate direct timing sites throughout `tests/`; completion criterion: the inventory includes reviewed searches for clock APIs, deadlines/budgets, sleeps, waits/joins, timeout doubles and existing timing fixtures, with every match assigned a test or non-executable identity.
+- [x] 1.4 Trace timing behavior through shared helpers and fixtures to their test callers; completion criterion: every timing-bearing shared helper has its caller set recorded, and newly discovered callers appear in the inventory even without direct clock references.
+- [x] 1.5 Classify and assign each candidate to a migration phase or retention category; completion criterion: every row uses an allowed classification, identifies the proof to preserve and has a specific mechanism or retention reason, including materially different parameter cases.
 
 ### INTROSPECT
 
-- [ ] 1.6 Review inventory completeness against direct sites and transitive caller relationships; completion criterion: a local review lists reconciled counts, verifies inclusion of all four reference mechanisms, process faults, captured helpers, dispatcher, npm, presentation, activity-monitor, networking and evidence/cache families, and reports zero unclassified candidates.
+- [x] 1.6 Review inventory completeness against direct sites and transitive caller relationships; completion criterion: a local review lists reconciled counts, verifies inclusion of all four reference mechanisms, process faults, captured helpers, dispatcher, npm, presentation, activity-monitor, networking and evidence/cache families, and reports zero unclassified candidates.
 
 ### VALIDATE
 
-- [ ] 1.7 Validate the real inventory using the rejection criteria from 1.1; completion criterion: the local validation record accepts the inventory and demonstrates that the deliberately incomplete copy is still rejected.
-- [ ] 1.8 Run baseline GATE; completion criterion: actual exit 0 and a self-contained baseline result record, or an explicit blocker with this task left unchecked.
+- [x] 1.7 Validate the real inventory using the rejection criteria from 1.1; completion criterion: the local validation record accepts the inventory and demonstrates that the deliberately incomplete copy is still rejected.
+- [x] 1.8 Run baseline GATE; completion criterion: actual exit 0 and a self-contained baseline result record, or an explicit blocker with this task left unchecked.
 
 ## 2. P2 — Manual clock core
 
