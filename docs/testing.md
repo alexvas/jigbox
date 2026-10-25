@@ -283,15 +283,391 @@ absorbs every unit. Pin this with
 | Accepted zero-length boundary and monotonicity | `test_zero_advance_is_an_accepted_labelled_boundary_without_time_change`, `test_logical_time_is_never_rewound_by_reads_or_zero_advances` |
 | Charged time stays exact, finite and journal-derived at magnitudes the timeline cannot resolve | `test_elapsed_matches_journal_sum_for_many_ordinary_inexact_deltas`, `test_elapsed_matches_journal_sum_when_deltas_are_absorbed_by_the_total`, `test_elapsed_matches_journal_sum_for_many_absorbed_and_inexact_deltas`, `test_elapsed_accounts_for_deltas_the_origin_absorbs`, `test_elapsed_does_not_inherit_epoch_rounding_from_a_large_origin`, `test_elapsed_equals_journal_sum_for_mixed_absorbed_and_resolved_deltas`, `test_charged_total_overflow_is_rejected_without_state_mutation` |
 
+### Scoped adapters
+
+The core never installs itself anywhere. A scenario chooses the single place its
+logical time enters the code under test, and the adapters keep that scope narrow.
+Every adapter is a context manager that restores what it replaced on normal exit,
+assertion failure and interruption, and none of them patches the shared
+standard-library `time` module, `threading.Event.wait` or `threading.Thread.join`.
+
+| Adapter | Installs on | Charges logical time |
+| --- | --- | --- |
+| `module_clock(module, clock)` | one module's own `time` reference, overriding only the selected zero-argument clock reads | never: clock reads stay free |
+| `stage_pause(module, clock, function=..., label=...)` | one policy pause function of that module | the finite nonnegative interval the policy asked for, per accepted call |
+| `model_event_wait(event, clock, label=...)` | one selected event's `wait` attribute | the requested interval per modelled expiry; an already-set event costs nothing |
+| `join_budget(clock, total=..., label=...)` | nothing; it models one join allowance the scenario spends | observation steps through `charge_poll`, one interruption through `interrupt_after`/`interrupt` |
+| `owner_waits(owner, clock, modelled=..., watchdogs=..., settle=...)` | the selected events of one owner | through the adapter selected for each event |
+| `attached_waits(cls, clock, startup=..., modelled=..., watchdogs=...)` | one startup hook plus the selected events of every owner that hook publishes | through the adapter selected for each event |
+| `real_watchdog(event, seconds, name=...)`, `await_event(event, seconds, name=...)` | a real coordination ceiling | never: real waiting is not policy time |
+
+Each example below is executable and has a passing focused test in
+`tests/test_clock_support.py`.
+
+#### Frozen time for one module
+
+```python
+import time
+
+import docker.process as process
+from tests.clock_support import ManualClock, module_clock
+
+clock = ManualClock(origin=100.0)
+with module_clock(process, clock):
+    assert process.time.monotonic() == 100.0   # this module reads logical time
+    assert process.time.sleep is time.sleep    # every other operation stays real
+assert process.time is time                    # restored on every exit path
+```
+
+An unrelated module keeps its own real clock, and a second `module_clock` on the
+same module with a different clock or a different override set raises
+`ClockDomainError` instead of nesting two timelines: one module-patched context
+has one timeline. Pinned by
+`test_module_clock_replaces_only_selected_reads_of_the_selected_module`,
+`test_each_patched_module_keeps_one_timeline_while_other_clocks_stay_real`,
+`test_module_clock_never_patches_the_shared_standard_library_time_module` and
+`test_overlapping_incompatible_module_clock_domains_are_rejected_actionably`.
+
+#### Stage progression
+
+```python
+import docker.process as process
+from tests.clock_support import ManualClock, module_clock, stage_pause
+
+clock = ManualClock(origin=100.0)
+with (
+    module_clock(process, clock),
+    stage_pause(process, clock, label="stage-1") as pause,
+):
+    process._policy_pause(min(0.015625, max(0.0, 100.03125 - process.time.monotonic())))
+    assert clock.monotonic() == 100.015625
+    assert pause.charged == (0.015625,)
+```
+
+Only that named function advances time, and only by the interval the policy
+itself requested; a refused interval (negative, non-finite, non-numeric) charges
+nothing. Reading the module's clock a thousand times still charges nothing, which
+is what makes the charge evidence meaningful. Pinned by
+`test_selected_stage_pause_advances_only_the_requested_interval_once_per_call`,
+`test_stage_pause_refuses_an_invalid_interval_without_charging` and
+`test_stage_pause_charges_nothing_for_clock_reads`.
+
+#### Supervisor timeout
+
+```python
+import threading
+
+from tests.clock_support import Advancement, ManualClock, model_event_wait
+
+clock = ManualClock(origin=100.0)
+expiry = threading.Event()
+with model_event_wait(expiry, clock, label="supervisor-expiry") as wait:
+    assert wait.wait(0.03125) is False   # modelled expiry: charged, and it never blocks
+    expiry.set()
+    assert wait.wait(0.5) is True        # completion observed: no interval charged
+    assert clock.journal() == (Advancement(0.03125, "supervisor-expiry"),)
+```
+
+A modelled wait never blocks, so it cannot be used to synchronize anything: it
+charges the interval the scenario is modelling and reports what the real event
+actually says afterwards. An unbounded `wait(None)`, `wait(math.inf)` or negative
+timeout raises `UnsupportedTimeout` rather than advancing by `None`. Pinned by
+`test_already_set_event_returns_true_without_charging_a_simulated_timeout`,
+`test_modelled_unsignalled_timeout_returns_false_and_charges_its_interval`,
+`test_modelled_timeout_never_blocks_and_charges_exactly_its_interval`,
+`test_modelled_wait_reports_the_real_settled_state_after_charging` and
+`test_modelled_wait_rejects_an_unbounded_wait_explicitly`.
+
+#### Interrupted-join accounting
+
+```python
+from tests.clock_support import Advancement, ManualClock, join_budget
+
+clock = ManualClock(origin=100.0)
+with join_budget(clock, total=0.0625, label="join") as budget:
+    assert budget.charge_poll(0.015625) is True   # one observation step pays its own interval
+    try:
+        budget.interrupt_after(0.03125, OSError("join interrupted while live"))
+    except OSError as interrupted:
+        error = interrupted
+    assert error.args == ("join interrupted while live",)
+    assert budget.remaining() == 0.015625          # the same single armed deadline
+    budget.interrupt_after(0.03125)                # observing that result again charges nothing
+    assert clock.journal() == (
+        Advancement(0.015625, "join poll"),
+        Advancement(0.03125, "join interrupted"),
+    )
+```
+
+The allowance is armed once, on entry, and every charge is measured against
+what that armed deadline still allows. A poll, the one modelled interruption and
+any other scenario boundary that advanced the shared clock all draw on the same
+allowance, so a charge larger than the remainder is refused before time or
+journal changes, while a charge of exactly the remainder is legal and exhausts
+it. Repeated observation of an interrupted join cannot re-arm the deadline and
+charges nothing at all, because it is an observation rather than an expenditure.
+The raised object is the scenario's original error, so error identity and
+precedence assertions survive; a non-positive or non-finite allowance is refused
+when the context is entered. Pin this with
+`test_join_budget_arms_one_deadline_and_lets_charges_consume_it`,
+`test_partial_interrupted_join_charges_once_and_preserves_the_error_object`,
+`test_interrupted_join_re_raises_the_original_error_on_observation`,
+`test_join_budget_refuses_a_charge_beyond_the_remaining_budget`,
+`test_join_budget_refuses_a_poll_beyond_what_a_prior_interruption_left`,
+`test_join_budget_charges_respect_advancement_by_another_scenario_boundary`,
+`test_join_budget_accepts_a_poll_of_exactly_the_remaining_allowance` and
+`test_join_budget_rejects_invalid_intervals_without_charging`.
+
+#### Patch lifetime: stay installed until the workers settle
+
+```python
+import threading
+
+from tests.clock_support import Advancement, ManualClock, await_event, owner_waits
+
+
+class ScenarioOwner:
+    """The owner shape this adapter needs: events, a startup step, a settle step."""
+
+    def __init__(self) -> None:
+        self._request = threading.Event()
+        self._completion = threading.Event()
+
+    def start_supervision(self) -> None:
+        threading.Thread(target=self._supervise, name="scenario-supervisor").start()
+
+    def _supervise(self) -> None:
+        for _ in range(3):                       # terminated by logical expiry, not by waiting
+            self._request.wait(0.015625)
+        self._completion.set()
+
+    def settle(self) -> None:
+        assert self._completion.wait(5.0), "the scenario worker did not settle"
+
+
+clock = ManualClock(origin=100.0)
+owner = ScenarioOwner()
+with owner_waits(
+    owner,
+    clock,
+    modelled=("_request", "supervisor-expiry"),
+    watchdogs=("_completion", 5.0),
+    settle=owner.settle,
+) as attached:
+    assert attached.attributes == ("_request", "_completion")
+    owner.start_supervision()                    # the worker inherits the installed waits
+    assert await_event(owner._completion, 5.0, name="supervisor settled")
+    assert clock.journal() == (Advancement(0.015625, "supervisor-expiry"),) * 3
+```
+
+`settle` runs **before** anything is restored, so an owner that still reads
+logical timestamps never sees real time again mid-scenario. Every replaced
+attribute and hook is then undone exactly once, on normal exit, assertion failure
+and interruption alike, and an already-propagating scenario error stays
+authoritative.
+
+**A settlement step that fails is not a licence to restore.** A failed `settle`
+means a participant may still be running, so nothing is restored: the event
+adapters, the startup hook and the module time reference of that attachment's
+clock stay installed; the original settlement error is preserved as the cause of
+the reported `SettlementIncomplete`; and a scenario error keeps authority with
+the settlement failure attached to it as a note. An enclosing `module_clock`
+refuses to leave its timeline for the same reason — retaining only the event
+adapters would hand real time back to a worker that still reads logical
+timestamps. When several `module_clock` frames of the same timeline are retained,
+recovery replays them in the order they unwound - innermost first - because each
+frame remembers the reference its own entry found, so the outermost frame is the
+one that puts the module's real-time reference back and no wrapper of an already
+exited frame survives.
+
+Recovery is explicit and is the only supported way out: release the
+scenario barriers in a `finally` block, wait for the workers, then call
+`attachment.settle_and_restore()`. It re-runs the settlement step and restores
+the waits, the hook and the retained module references exactly once — or refuses
+again, everything still armed, while the participants have not settled.
+`attached.settled` and `attached.settlement_failure` make that state observable.
+While a module is retained it is also closed to a new `module_clock` context,
+even with the same clock: `module_clock` refuses with `ClockDomainError` naming
+the recovery call, before touching any state, because re-entering would hide the
+reference a live participant may still read. Compatible same-clock nesting stays
+available whenever nothing is retained, and retention for one module never closes
+another module of the same clock - although that context is retained on exit too,
+while the clock still has unsettled participants.
+
+```python
+import threading
+
+from tests.clock_support import ManualClock, SettlementIncomplete, owner_waits
+
+
+class FragileOwner:
+    """An owner whose settlement step fails until its barrier is released."""
+
+    def __init__(self) -> None:
+        self._request = threading.Event()
+        self.entered, self.release = threading.Event(), threading.Event()
+        self.settle_attempts = 0
+        self.worker: threading.Thread | None = None
+
+    def start_supervision(self) -> None:
+        self.worker = threading.Thread(target=self._supervise, name="fragile-worker")
+        self.worker.start()
+
+    def _supervise(self) -> None:
+        self.entered.set()
+        self.release.wait(5.0)                      # the scenario barrier
+        self._request.wait(0.015625)                # the scenario's modelled wait
+
+    def settle(self) -> None:
+        self.settle_attempts += 1
+        if self.settle_attempts == 1:
+            raise OSError("this worker is not settleable yet")
+        self.release.set()
+        assert self.worker is not None
+        self.worker.join(5)
+
+
+owner, attached = FragileOwner(), None
+try:
+    with owner_waits(
+        owner,
+        ManualClock(),
+        modelled=("_request", "supervisor-expiry"),
+        settle=owner.settle,
+    ) as attachment:
+        attached = attachment
+        owner.start_supervision()
+        assert owner.entered.wait(5.0)
+except SettlementIncomplete as retained:
+    assert "settle_and_restore" in str(retained)
+
+assert attached is not None and attached.settled is False
+assert "wait" in vars(owner._request)             # still the scenario's wait
+
+owner.release.set()                               # release the barrier in the scenario
+attached.settle_and_restore()                     # the explicit recovery path
+assert "wait" not in vars(owner._request)
+assert attached.settled is True
+```
+
+Use `attached_waits(cls, clock, startup="_start_supervisor", ...)` when the waits
+must exist before a worker is published: the attachment installs them in the
+startup hook, before the original hook starts the thread, and owners that are
+never published through it stay untouched. A failing settlement step keeps that
+hook replaced too, so a later owner cannot be published with real waits into a
+still-patched timeline. Pinned by
+`test_owner_waits_are_installed_before_the_worker_uses_the_wait`,
+`test_startup_hook_installs_waits_on_participating_owners_only`,
+`test_attachment_restores_after_exceptional_exit_once_workers_settle`,
+`test_attachment_settle_failure_retains_scenario_waits_until_recovery`,
+`test_failed_settlement_keeps_scenario_waits_until_the_worker_settles`,
+`test_module_clock_refuses_to_leave_a_timeline_with_unsettled_participants`,
+`test_nested_module_clock_frames_recover_the_original_reference_last`,
+`test_module_clock_refuses_reentry_while_a_retained_context_awaits_recovery`,
+`test_attached_waits_keeps_the_startup_hook_until_the_worker_settles` and
+`test_attachment_refuses_a_double_installed_attribute_and_missing_hooks`.
+
+#### Real watchdogs
+
+```python
+import threading
+from types import SimpleNamespace
+
+from tests.clock_support import WatchdogTimeout, await_event, real_watchdog
+
+owner = SimpleNamespace(phase_done=threading.Event())
+sibling_ready, never_set = threading.Event(), threading.Event()
+sibling_ready.set()                              # the real readiness actually happened
+
+assert await_event(sibling_ready, 5.0, name="reader thread ready")  # real waiting, zero charge
+with real_watchdog(owner.phase_done, 0.05, name="phase settlement"):
+    # The scenario ceiling governs, and the real unfinished state is reported.
+    assert owner.phase_done.wait(30.0) is False
+try:
+    await_event(never_set, 0.01, name="absent completion")
+    raise AssertionError("an unmet condition must not pass a real watchdog")
+except WatchdogTimeout as expired:
+    assert "absent completion" in str(expired)
+```
+
+A watchdog is a ceiling on coordination, not a sleep and not policy time: it
+never advances the clock, never reports completion the real component did not
+reach, and it waits through the real wait the event's **class** provides, so a
+scenario-installed wait override on that event is bypassed however it is bound -
+a modelled wait, another watchdog, a closure or a helper bound to its own
+adapter object. A real expiry therefore still raises `WatchdogTimeout` while a
+`model_event_wait` or `real_watchdog` adapter covers the same event, and the
+ceiling the caller asked for governs: an installed adapter's ceiling never
+replaces it and an override never answers in place of waiting. An object whose
+class exposes no `wait` is refused with an actionable error instead of being
+awaited through an instance attribute, which is what an adapter installs.
+Do not apply it to a wait whose timeout semantics **are** the subject of the
+test; model that wait with `model_event_wait` or leave it real. The same
+class-level rule also gates installation: a target whose class exposes no `wait`
+is refused by `real_watchdog`, by `owner_waits(watchdogs=...)` and by
+`attached_waits`, before any attribute is replaced, so a half-installed owner is
+impossible and a fabricated success can never be installed as a real ceiling.
+Pinned by
+`test_real_watchdog_requires_actual_completion_before_reporting_success`,
+`test_real_watchdog_expiry_reports_failure_without_fabricating_completion`,
+`test_real_watchdog_waiting_advances_no_logical_time`,
+`test_installed_real_watchdog_uses_its_ceiling_not_the_callers_budget`,
+`test_installed_real_watchdog_is_restored_on_every_exit_path`,
+`test_await_event_bypasses_an_installed_modelled_wait`,
+`test_await_event_expiry_under_a_modelled_wait_charges_nothing`,
+`test_await_event_uses_its_own_ceiling_under_an_installed_real_watchdog`,
+`test_await_event_ignores_a_wait_override_that_is_not_bound_to_the_event`,
+`test_await_event_refuses_an_object_with_no_class_level_real_wait`,
+`test_real_watchdog_refuses_an_object_with_only_an_instance_level_wait`,
+`test_attached_watchdog_refuses_an_unsupported_target_before_any_replacement` and
+`test_startup_hook_attachment_refuses_an_unsupported_watchdog_target`.
+
+#### Adapter boundaries a scenario must keep
+
+- **A pending loop needs a settlement owner.** A modelled wait does not block, so
+  a policy loop that would otherwise spin must terminate because its logical
+  deadline expired (charge it with `stage_pause` or `model_event_wait`) or
+  because the scenario released the work through a real event or barrier.
+  Classify loop termination before migrating; never rely on the watchdog to end
+  the loop.
+- **One timeline per patched module.** Every participating owner in one
+  `module_clock` context shares that clock, so only the scenario step that owns
+  an interval may charge it. Independent per-owner timelines are not supported
+  by the shared support; a test that genuinely needs one stays as it is with a
+  recorded reason rather than gaining a production seam. Compatible same-clock
+  nesting of that module's own context stays allowed, and retention never closes
+  a *different* module of the same clock.
+- **Finish recovery before re-entering a retained module.** A module whose
+  `module_clock` context was retained by a failed settlement step cannot enter a
+  new clock context - same clock or another one - until the scenario settles its
+  participants and calls `attachment.settle_and_restore()`; the refusal is a
+  `ClockDomainError` that states that sequence, and it changes nothing. Re-entry
+  would hide a patched reference a live participant may still be reading.
+- **One adapter per wait.** Registering both a modelled interval and a real
+  watchdog on the same owner event raises an error: one wait has one timeout
+  authority. A watchdog additionally refuses a target whose class has no real
+  `wait`, before installing anything.
+- **What stays real.** Real subprocesses, signals, pipes, blocked callbacks,
+  interpreter startup, bounded return and real readiness remain real integration
+  evidence. Use exact-representable intervals (`0.015625`, `0.03125`, `0.0625`)
+  whenever a test asserts an exact deadline or remaining budget.
+
+Write new timing-sensitive tests with these adapters rather than another local
+`Clock`, a patched standard-library attribute or a widened production budget.
+
+| Adapter boundary | Test in `tests/test_clock_support.py` |
+| --- | --- |
+| Restoration on normal, assertion and interruption exits | `test_module_clock_reference_is_restored_on_every_exit_path`, `test_stage_pause_is_restored_after_an_exceptional_exit`, `test_modelled_wait_is_restored_on_every_exit_path`, `test_installed_real_watchdog_is_restored_on_every_exit_path`, `test_join_budget_charges_nothing_by_itself_on_every_exit_path`, `test_every_installed_adapter_is_restored_on_every_exit_path` |
+| One shared timeline, rejected overlap, no standard-library patching | `test_reentrant_module_clock_context_shares_one_timeline_and_restores_once`, `test_overlapping_incompatible_module_clock_domains_are_rejected_actionably`, `test_module_clock_refuses_reentry_while_a_retained_context_awaits_recovery`, `test_module_clock_never_patches_the_shared_standard_library_time_module`, `test_module_clock_reads_never_advance_logical_time_however_often_read` |
+
 Do not attach the clock to production code, and do not patch the shared
 standard-library `time` module, `threading.Event.wait` or `threading.Thread.join`
 from a test: one timeline belongs to one selected module or owner set, and it
-must stay installed until that scenario's workers settle. The scoped adapters
-that install a module-local time reference, a selected stage pause, a selected
-event timeout, an explicit interrupted-join expenditure and a separately named
-real watchdog are the next step of this work and do not exist yet; until they
-do, advance the clock explicitly at the boundary the test owns and leave real
-coordination real.
+must stay installed until that scenario's workers settle. Use the scoped adapters
+above for that installation instead of reaching for `mock.patch` on a
+standard-library attribute; the narrow filtered interception an existing fault
+test already performs may stay when that interception **is** the boundary the
+test proves.
 
 ## Docker image tests
 

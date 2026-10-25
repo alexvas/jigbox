@@ -123,26 +123,26 @@ Deliverables: module-local time patching, selected wait/pause/accounting/watchdo
 
 ### RED
 
-- [ ] 3.1 Add adapter contract tests to `tests/test_clock_support.py`; completion criterion: FOCUSED on that file fails for absent adapter behavior, specifically module isolation, event result semantics, selected timeout charging, partial interruption expenditure, unchanged repeat-observation budget and exceptional restoration. An absent new adapter import is allowed as the initial failure only.
+- [x] 3.1 Add adapter contract tests to `tests/test_clock_support.py`; completion criterion: FOCUSED on that file fails for absent adapter behavior, specifically module isolation, event result semantics, selected timeout charging, partial interruption expenditure, unchanged repeat-observation budget and exceptional restoration. An absent new adapter import is allowed as the initial failure only.
 
 ### GREEN
 
-- [ ] 3.2 Implement module-local time-reference replacement; completion criterion: tests prove untouched operations delegate to real time, unrelated modules retain their clocks and the selected module reference is restored after normal exit, assertion failure and control-flow interruption. Reject overlapping incompatible clock contexts for the same module with an actionable error.
-- [ ] 3.3 Implement the selected stage-pause adapter; completion criterion: tests prove one selected pause advances only the requested finite nonnegative duration and never advances merely because a clock was read.
-- [ ] 3.4 Implement selected event-timeout modelling; completion criterion: tests prove an already-set event returns true without advancing, a modelled unsignalled timeout returns false and charges exactly its interval, and unbounded simulated waits are rejected explicitly rather than advanced by `None`. Real synchronization is delegated through a separate real-wait path.
-- [ ] 3.5 Implement explicit partial-expenditure accounting for interrupted waits/joins; completion criterion: tests prove the scenario-specified partial interval is charged once, the original exception object is preserved, and repeated result observations do not create a new deadline or expenditure.
-- [ ] 3.6 Implement scoped attachment to selected owner events/startup hooks; completion criterion: tests prove attachment occurs before the selected worker begins using the wait, unrelated owners/events are untouched and all replaced attributes/hooks are restored after exceptional exits once participating workers are settled.
-- [ ] 3.7 Implement separately named real-watchdog coordination support; completion criterion: tests prove actual readiness/completion is required for success, watchdog expiry reports failure, and watchdog waiting advances no logical time and fabricates no completion. Do not apply it to a wait whose timeout semantics are the test subject.
-- [ ] 3.8 Document adapters in `docs/testing.md`; completion criterion: runnable examples mapped to focused tests cover frozen time, stage progression, supervisor timeout and interrupted-join accounting, and explain pending-loop termination, shared timelines, patch lifetime and real integration exclusions.
+- [x] 3.2 Implement module-local time-reference replacement; completion criterion: tests prove untouched operations delegate to real time, unrelated modules retain their clocks and the selected module reference is restored after normal exit, assertion failure and control-flow interruption. Reject overlapping incompatible clock contexts for the same module with an actionable error.
+- [x] 3.3 Implement the selected stage-pause adapter; completion criterion: tests prove one selected pause advances only the requested finite nonnegative duration and never advances merely because a clock was read.
+- [x] 3.4 Implement selected event-timeout modelling; completion criterion: tests prove an already-set event returns true without advancing, a modelled unsignalled timeout returns false and charges exactly its interval, and unbounded simulated waits are rejected explicitly rather than advanced by `None`. Real synchronization is delegated through a separate real-wait path.
+- [x] 3.5 Implement explicit partial-expenditure accounting for interrupted waits/joins; completion criterion: tests prove the scenario-specified partial interval is charged once, the original exception object is preserved, and repeated result observations do not create a new deadline or expenditure.
+- [x] 3.6 Implement scoped attachment to selected owner events/startup hooks; completion criterion: tests prove attachment occurs before the selected worker begins using the wait, unrelated owners/events are untouched and all replaced attributes/hooks are restored after exceptional exits once participating workers are settled.
+- [x] 3.7 Implement separately named real-watchdog coordination support; completion criterion: tests prove actual readiness/completion is required for success, watchdog expiry reports failure, and watchdog waiting advances no logical time and fabricates no completion. Do not apply it to a wait whose timeout semantics are the test subject.
+- [x] 3.8 Document adapters in `docs/testing.md`; completion criterion: runnable examples mapped to focused tests cover frozen time, stage progression, supervisor timeout and interrupted-join accounting, and explain pending-loop termination, shared timelines, patch lifetime and real integration exclusions.
 
 ### INTROSPECT
 
-- [ ] 3.9 Review adapter boundaries; completion criterion: the local review identifies every advancement owner and confirms no global standard-library patching, no automatic charging of arbitrary concurrent waits and no path restoring clocks before the scenario's workers are settled.
+- [x] 3.9 Review adapter boundaries; completion criterion: the local review identifies every advancement owner and confirms no global standard-library patching, no automatic charging of arbitrary concurrent waits and no path restoring clocks before the scenario's workers are settled.
 
 ### VALIDATE
 
-- [ ] 3.10 Run FOCUSED on `tests/test_clock_support.py`; completion criterion: actual exit 0 with adapter results recorded.
-- [ ] 3.11 Run GATE; completion criterion: actual exit 0 and current-state evidence for the adapter unit.
+- [x] 3.10 Run FOCUSED on `tests/test_clock_support.py`; completion criterion: actual exit 0 with adapter results recorded.
+- [x] 3.11 Run GATE; completion criterion: actual exit 0 and current-state evidence for the adapter unit.
 
 ## 4. P4 — Four reference mechanisms
 
