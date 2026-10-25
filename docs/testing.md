@@ -52,6 +52,9 @@ runner requires pytest and pytest-xdist; do not use serial `unittest discover`
 as the default. If a task explicitly requires `unittest discover`, run that
 command as well: pytest does not replace an explicitly required verification.
 
+Shared test-support modules, including the controlled logical clock, are
+documented in [Controlled logical time in tests](#controlled-logical-time-in-tests).
+
 ### Capturing results
 
 Capture complete stdout/stderr temporarily and preserve the runner's exit
@@ -182,6 +185,113 @@ The shared lint, format and syntax-compilation checks run over one inventory of
 repository-owned Python source. Installation, exact commands, source-selection
 rules and the temporary migration-backlog distinction are documented in
 [python-checks.md](python-checks.md).
+
+## Controlled logical time in tests
+
+Fault-precedence, stage-deadline and budget tests must not depend on how long
+the scheduler needs to interleave their threads. A test therefore has two
+timelines and they are not interchangeable:
+
+- **logical time** is the timeline policy arithmetic reads: stage deadlines,
+  supervisor deadlines, shutdown budgets and reserves. It moves only where the
+  scenario advances it.
+- **wall time** is what real integration evidence uses: child-process startup
+  and exit, pipes, signals, blocked callbacks, interpreter startup, bounded
+  return and real readiness watchdogs. Those proofs stay real; a counter never
+  replaces them.
+
+The shared core is `tests/clock_support.py`. Use it for a new timing-sensitive
+test instead of adding another local `Clock` class or widening a production
+policy budget to tolerate scheduling.
+
+| Call | Contract |
+| --- | --- |
+| `ManualClock(origin=...)` | A finite logical epoch. Non-finite or non-numeric origins are rejected. |
+| `clock.monotonic()` | Reads logical time. It never advances time and never records anything, so read frequency and thread interleaving cannot change a scenario. |
+| `clock.advance(seconds, label=...)` | The only way logical time moves: one scenario-owned boundary charging a finite nonnegative delta, returning the new logical time. `label` names which boundary paid. |
+| `clock.journal()` | Immutable tuple of accepted `Advancement(seconds, label)` records: proof of the intended expenditure without wall time or call counts. |
+| `clock.elapsed()` | The charge: the sum of the journalled deltas, taken from the journal itself. It always equals `sum(record.seconds for record in clock.journal())`, whatever the epoch or delta magnitudes, so an interval too small to move `monotonic()` is still accounted for. Costs `O(len(journal))`. |
+
+Advancement is a scenario decision, so the core provides no sleep and no
+automatic wait accounting. A rejected advancement — negative, non-finite,
+non-numeric, or one whose resulting logical time or resulting journal sum would
+not be finite — raises an actionable `ValueError`, `TypeError` or
+`OverflowError` and changes neither time nor journal, which is what makes a
+charged-once assertion meaningful. There is no second accumulator for
+expenditure: the journal is its single source of truth, and the same summation
+path both reports the charge and guards it. Time and the journal are updated
+under one lock, so concurrent scenario workers share one coherent timeline.
+
+### Example
+
+```python
+from tests.clock_support import Advancement, ManualClock
+
+clock = ManualClock(origin=100.0)
+assert clock.monotonic() == 100.0 and clock.journal() == ()  # reads are pure
+assert clock.advance(0.25, label="stage-1") == 100.25
+assert clock.advance(0.5, label="stage-2") == 100.75
+assert clock.journal() == (
+    Advancement(0.25, "stage-1"),
+    Advancement(0.5, "stage-2"),
+)
+assert clock.elapsed() == 0.75
+```
+
+Each assertion above appears in the passing focused test
+`tests/test_clock_support.py::test_explicit_advance_moves_logical_time_once_per_call`,
+and the block is executable as written. Verified with:
+
+```bash
+.venv/bin/python -m pytest tests/test_clock_support.py -n 8 --dist loadfile --tb=short -q
+```
+
+Use exact-representable increments (`0.25`, `0.5`, `0.125`, `0.0625`) when a
+test asserts an exact deadline or an exact sum; other deltas are accepted but
+must be compared with `pytest.approx`.
+
+The timeline and the expenditure answer different questions. `monotonic()` is
+what a deadline comparison reads; `elapsed()` and the journal are what the
+scenario paid. If an epoch is so large that its own floating-point spacing
+exceeds a delta, `monotonic()` cannot resolve that delta while the journal and
+the charge still record it; that absorbed interval remains charged, and it is
+refused outright if summing the journal would stop being finite. Keep the epoch
+at the magnitude the scenario's budgets actually use (`0.0` or `100.0` above)
+instead of an arbitrary huge value, and keep this distinction pinned by
+`tests/test_clock_support.py::test_elapsed_accounts_for_deltas_the_origin_absorbs`
+and `test_elapsed_does_not_inherit_epoch_rounding_from_a_large_origin`.
+
+When a test compares a sum of many deltas, compare it to the journal sum (or to
+`math.fsum` as an independently exact reference), never to a hand-added or
+loop-accumulated total. Python's `sum` uses compensated summation, which a
+running total in a loop does not reproduce: 1000 advances of `0.01` journal a sum
+of `10.0` while a naive accumulator drifts to `9.999999999999831`, and `1e16` plus
+1000 advances of `1.0` journals `1.0000000000001e16` while a naive accumulator
+absorbs every unit. Pin this with
+`test_elapsed_matches_journal_sum_for_many_ordinary_inexact_deltas`,
+`test_elapsed_matches_journal_sum_when_deltas_are_absorbed_by_the_total` and
+`test_elapsed_matches_journal_sum_for_many_absorbed_and_inexact_deltas`.
+
+### Related passing focused tests
+
+| Behaviour | Test in `tests/test_clock_support.py` |
+| --- | --- |
+| Read purity, single and concurrent readers | `test_reads_are_pure_and_read_frequency_never_elapses_logical_time`, `test_concurrent_reads_never_advance_logical_time_or_journal`, `test_concurrent_reads_observe_only_published_logical_times` |
+| Rejected advancement leaves time and journal untouched | `test_invalid_advance_changes_neither_time_nor_journal`, `test_non_numeric_advance_changes_neither_time_nor_journal`, `test_overflowing_advance_is_rejected_and_keeps_logical_time_finite`, `test_accumulated_advances_toward_the_finite_limit_stop_before_overflow` |
+| Journal records each accepted advance once and cannot be mutated by its consumer | `test_each_accepted_advance_is_recorded_once_in_order`, `test_journal_snapshot_is_a_point_in_time_view`, `test_journal_snapshot_cannot_mutate_clock_state`, `test_advancement_record_defaults_to_no_label_and_is_immutable` |
+| Thread-safe progression under concurrent advancement | `test_concurrent_advances_lose_no_updates_or_journal_entries`, `test_concurrent_invalid_advances_are_rejected_without_state_change` |
+| Accepted zero-length boundary and monotonicity | `test_zero_advance_is_an_accepted_labelled_boundary_without_time_change`, `test_logical_time_is_never_rewound_by_reads_or_zero_advances` |
+| Charged time stays exact, finite and journal-derived at magnitudes the timeline cannot resolve | `test_elapsed_matches_journal_sum_for_many_ordinary_inexact_deltas`, `test_elapsed_matches_journal_sum_when_deltas_are_absorbed_by_the_total`, `test_elapsed_matches_journal_sum_for_many_absorbed_and_inexact_deltas`, `test_elapsed_accounts_for_deltas_the_origin_absorbs`, `test_elapsed_does_not_inherit_epoch_rounding_from_a_large_origin`, `test_elapsed_equals_journal_sum_for_mixed_absorbed_and_resolved_deltas`, `test_charged_total_overflow_is_rejected_without_state_mutation` |
+
+Do not attach the clock to production code, and do not patch the shared
+standard-library `time` module, `threading.Event.wait` or `threading.Thread.join`
+from a test: one timeline belongs to one selected module or owner set, and it
+must stay installed until that scenario's workers settle. The scoped adapters
+that install a module-local time reference, a selected stage pause, a selected
+event timeout, an explicit interrupted-join expenditure and a separately named
+real watchdog are the next step of this work and do not exist yet; until they
+do, advance the clock explicitly at the boundary the test owns and leave real
+coordination real.
 
 ## Docker image tests
 

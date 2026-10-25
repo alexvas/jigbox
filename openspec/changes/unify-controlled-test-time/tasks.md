@@ -100,22 +100,22 @@ Deliverables: `ManualClock` core, focused core tests and initial documentation. 
 
 ### RED
 
-- [ ] 2.1 Add core contract tests in `tests/test_clock_support.py`; completion criterion: FOCUSED on that file fails because the new clock API is absent or its required behavior is missing, and the RED record identifies that exact cause. Cover read purity, finite origin, valid advance, invalid advance with no mutation, journal snapshots and concurrent advances.
+- [x] 2.1 Add core contract tests in `tests/test_clock_support.py`; completion criterion: FOCUSED on that file fails because the new clock API is absent or its required behavior is missing, and the RED record identifies that exact cause. Cover read purity, finite origin, valid advance, invalid advance with no mutation, journal snapshots and concurrent advances.
 
 ### GREEN
 
-- [ ] 2.2 Implement the side-effect-free manual clock and validated explicit advancement in `tests/clock_support.py`; completion criterion: tests prove monotonic reads, finite time, rejection of negative/nonfinite/overflowing deltas without state mutation, and deterministic sums for exact-representable test increments.
-- [ ] 2.3 Implement thread-safe progression journaling; completion criterion: tests prove each accepted advance is recorded once, snapshot consumers cannot mutate internal state and concurrent advances lose no updates or journal entries.
-- [ ] 2.4 Document the clock core in `docs/testing.md`; completion criterion: the section shows explicit advancement and read purity, identifies logical time as distinct from wall time and maps its example to a passing focused test.
+- [x] 2.2 Implement the side-effect-free manual clock and validated explicit advancement in `tests/clock_support.py`; completion criterion: tests prove monotonic reads, finite time, rejection of negative/nonfinite/overflowing deltas without state mutation, and deterministic sums for exact-representable test increments.
+- [x] 2.3 Implement thread-safe progression journaling; completion criterion: tests prove each accepted advance is recorded once, snapshot consumers cannot mutate internal state and concurrent advances lose no updates or journal entries.
+- [x] 2.4 Document the clock core in `docs/testing.md`; completion criterion: the section shows explicit advancement and read purity, identifies logical time as distinct from wall time and maps its example to a passing focused test.
 
 ### INTROSPECT
 
-- [ ] 2.5 Review clock state and locking; completion criterion: the local review confirms that rejected operations change neither time nor journal, returned observations do not expose mutable internals and read frequency cannot change elapsed time.
+- [x] 2.5 Review clock state and locking; completion criterion: the local review confirms that rejected operations change neither time nor journal, returned observations do not expose mutable internals and read frequency cannot change elapsed time.
 
 ### VALIDATE
 
-- [ ] 2.6 Run FOCUSED on `tests/test_clock_support.py`; completion criterion: actual exit 0 with core results recorded.
-- [ ] 2.7 Run GATE; completion criterion: actual exit 0 and current-state evidence for the completed clock-core unit.
+- [x] 2.6 Run FOCUSED on `tests/test_clock_support.py`; completion criterion: actual exit 0 with core results recorded.
+- [x] 2.7 Run GATE; completion criterion: actual exit 0 and current-state evidence for the completed clock-core unit.
 
 ## 3. P3 — Scoped adapters and real watchdogs
 
