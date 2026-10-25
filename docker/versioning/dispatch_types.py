@@ -1,7 +1,7 @@
 """Shared dispatch types used by both the facade and internal services.
 
 These types live in their own module to avoid circular imports between
-``docker.docker-constructor`` (the facade) and
+``docker.jigbox`` (the facade) and
 ``docker.versioning.readonly_service`` (the domain service).
 """
 

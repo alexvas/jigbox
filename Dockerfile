@@ -92,7 +92,7 @@ ARG PI_CORPORATE_CA_PATH
 ARG RTK_VERSION
 ARG RTK_SHA256
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts --chmod=0444 rtk.deb /tmp/rtk.deb
+COPY --from=jigbox-artifacts --chmod=0444 rtk.deb /tmp/rtk.deb
 RUN ACTUAL=$(sha256sum /tmp/rtk.deb | cut -d' ' -f1) \
     && if [ "$ACTUAL" != "${RTK_SHA256}" ]; then echo "SHA256 mismatch: expected ${RTK_SHA256}, got $ACTUAL" >&2; exit 1; fi \
     && dpkg-deb -x /tmp/rtk.deb /tmp/rtk-extract \
@@ -111,7 +111,7 @@ ARG PI_CORPORATE_CA_PATH
 ARG FD_VERSION
 ARG FD_SHA256
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts --chmod=0444 fd.deb /tmp/fd.deb
+COPY --from=jigbox-artifacts --chmod=0444 fd.deb /tmp/fd.deb
 RUN ACTUAL=$(sha256sum /tmp/fd.deb | cut -d' ' -f1) \
     && if [ "$ACTUAL" != "${FD_SHA256}" ]; then echo "SHA256 mismatch: expected ${FD_SHA256}, got $ACTUAL" >&2; exit 1; fi \
     && dpkg-deb -x /tmp/fd.deb /tmp/fd-extract \
@@ -146,7 +146,7 @@ ARG RUST_PROFILE
 ARG RUST_COMPONENTS
 ARG RUSTUP_SHA256
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts --chown=dev:dev --chmod=0555 rustup-init /tmp/rustup-init
+COPY --from=jigbox-artifacts --chown=dev:dev --chmod=0555 rustup-init /tmp/rustup-init
 # The single-quoted program intentionally defers expansion to the inner bash.
 # hadolint ignore=SC2016
 RUN --mount=type=cache,id=cargo-registry-${DEV_UID}-${DEV_GID},target=/home/dev/.cargo/registry,uid=${DEV_UID},gid=${DEV_GID} \
@@ -169,7 +169,7 @@ RUN --mount=type=cache,id=cargo-registry-${DEV_UID}-${DEV_GID},target=/home/dev/
 ARG UV_VERSION
 ARG UV_SHA256
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts --chown=dev:dev --chmod=0444 uv.tar.gz /tmp/uv.tar.gz
+COPY --from=jigbox-artifacts --chown=dev:dev --chmod=0444 uv.tar.gz /tmp/uv.tar.gz
 RUN --mount=type=cache,id=uv-downloads-${DEV_UID}-${DEV_GID},target=/home/dev/.cache/uv,uid=${DEV_UID},gid=${DEV_GID} \
     bash -euo pipefail -c ' \
         printf "%s  %s\n" "${UV_SHA256}" /tmp/uv.tar.gz | sha256sum -c - \
@@ -220,11 +220,11 @@ ARG PI_LAUNCHER_EVIDENCE_DIGEST
 
 USER root
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts derived-environments/pi/opt/pi /opt/pi
+COPY --from=jigbox-artifacts derived-environments/pi/opt/pi /opt/pi
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts --chmod=0444 derived-environments/pi/pi-assembler-evidence.json /tmp/pi-assembler-evidence.json
+COPY --from=jigbox-artifacts --chmod=0444 derived-environments/pi/pi-assembler-evidence.json /tmp/pi-assembler-evidence.json
 # hadolint ignore=DL3022
-COPY --from=constructor-artifacts --chmod=0444 derived-environments/pi/pi-launcher-evidence.json /tmp/pi-launcher-evidence.json
+COPY --from=jigbox-artifacts --chmod=0444 derived-environments/pi/pi-launcher-evidence.json /tmp/pi-launcher-evidence.json
 COPY docker/verify-pi.mjs /tmp/verify-pi.mjs
 RUN node /tmp/verify-pi.mjs \
     && rm -f /tmp/verify-pi.mjs /tmp/pi-assembler-evidence.json /tmp/pi-launcher-evidence.json
@@ -289,12 +289,12 @@ COPY --from=openspec-tools /opt/openspec /opt/openspec
 RUN ln -sf /opt/openspec/bin/openspec /usr/local/bin/openspec
 
 # Installer module for runtime extension management.
-COPY docker/versioning/ /usr/local/lib/pi-cli/docker/versioning/
-COPY docker/filesystem/ /usr/local/lib/pi-cli/docker/filesystem/
-COPY docker/runtime_installer.py /usr/local/lib/pi-cli/docker/runtime_installer.py
-COPY docker/_owned_file.py /usr/local/lib/pi-cli/docker/_owned_file.py
-RUN chown -R root:root /usr/local/lib/pi-cli \
-    && chmod -R a+rX /usr/local/lib/pi-cli
+COPY docker/versioning/ /usr/local/lib/jigbox/docker/versioning/
+COPY docker/filesystem/ /usr/local/lib/jigbox/docker/filesystem/
+COPY docker/runtime_installer.py /usr/local/lib/jigbox/docker/runtime_installer.py
+COPY docker/_owned_file.py /usr/local/lib/jigbox/docker/_owned_file.py
+RUN chown -R root:root /usr/local/lib/jigbox \
+    && chmod -R a+rX /usr/local/lib/jigbox
 
 COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh

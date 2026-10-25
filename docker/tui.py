@@ -1,7 +1,7 @@
 """Shared curses TUI for interactive workspace selection.
 
 Extracted from ``launch-pi.py`` so both the standalone launcher and
-the constructor CLI facade can reuse the maintained selection behavior
+the Jigbox CLI facade can reuse the maintained selection behavior
 without duplicating curses logic.
 
 All functions are pure except for curses terminal manipulation.

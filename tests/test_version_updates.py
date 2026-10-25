@@ -917,7 +917,7 @@ class TestPiReleaseNpmDiscovery(unittest.TestCase):
         self.http = FakeHttpTransport()
         self.git = FakeGitTransport()
         self.root = pathlib.Path(__file__).resolve().parents[1]
-        self.inventory_path = self.root / "docker-constructor.toml"
+        self.inventory_path = self.root / "jigbox.toml"
 
     def _ctx(self) -> ProviderContext:
         return ProviderContext(

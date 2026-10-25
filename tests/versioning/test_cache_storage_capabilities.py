@@ -659,7 +659,7 @@ class TestCacheStorageFoundationAdoption(unittest.TestCase):
             "docker.versioning.artifact_cache",
             "docker.versioning.verification",
             "docker.versioning.transports",
-            "docker.constructor_cli",
+            "docker.jigbox_cli",
             "docker.launcher",
         ):
             self.assertNotIn(forbidden, modules)
@@ -775,7 +775,7 @@ class TestCacheStorageCharacterization(_CacheTestCase):
         self.assertEqual(_mode(xdg), 0o755)
         self.assertEqual(_mode(root), 0o700)
 
-        unsafe = xdg / "docker-constructor-custom"
+        unsafe = xdg / "jigbox-custom"
         unsafe.mkdir()
         os.chmod(unsafe, 0o755)
         (unsafe / "versioning").write_text("not a directory")

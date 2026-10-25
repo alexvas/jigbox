@@ -7,7 +7,7 @@ rollback, maps no domain errors, and decides no idempotent absence.  Those
 remain the caller's authority.
 
 The module deliberately depends on the standard library alone so it can be
-reused across otherwise independent Constructor subsystems without loading the
+reused across otherwise independent Jigbox subsystems without loading the
 aggregate durable-transaction substrate.  The diagnostic helpers recognize a
 primary or source that exposes the generic ``add_secondary``/``secondary``
 protocol by duck typing, so a domain exception hierarchy keeps its structured

@@ -21,7 +21,7 @@ class CutoverDocumentationTests(unittest.TestCase):
         self.assertIn("target = state.build_artifacts_root", text)
         self.assertIn('if target.name != "build-artifacts"', text)
         self.assertIn("shutil.rmtree(target)", text)
-        self.assertIn("Run from the constructor project root", text)
+        self.assertIn("Run from the Jigbox project root", text)
 
     def test_instruction_rejects_broad_or_approximate_removal(self) -> None:
         text = _CUTOVER.read_text(encoding="utf-8")

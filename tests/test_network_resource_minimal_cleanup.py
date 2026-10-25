@@ -98,7 +98,7 @@ def test_http_error_operation_survives_ordinary_close(
 def test_artifact_consumer_finalizes_retained_iterator(
     monkeypatch, tmp_path, close_error
 ):
-    from tests.test_constructor_materialization import (
+    from tests.test_jigbox_materialization import (
         _VALID_INTEGRITY,
         _FakeFilesystem,
         _FakeLockFactory,

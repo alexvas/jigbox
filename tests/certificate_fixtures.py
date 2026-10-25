@@ -1,7 +1,7 @@
 """Public test-only trust material; no developer files or inventory reads."""
 
 # Minimal valid self-signed EC certificate; not trusted corporate material.
-# Moved unchanged from test_constructor_corporate_network_red._VALID_PEM.
+# Moved unchanged from test_jigbox_corporate_network_red._VALID_PEM.
 TEST_CA_PEM = """-----BEGIN CERTIFICATE-----
 MIIBfDCCASOgAwIBAgIUdl75ym6g4Eko1mak72ORwWiNWnowCgYIKoZIzj0EAwIw
 FDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDgxNDAwMTgxMVoXDTI3MDgxNDAw

@@ -77,7 +77,7 @@ class _BuildCacheCase(unittest.TestCase):
         build_cache.publish_verified_blob(
             identity,
             payload,
-            constructor_project_root=self.checkout,
+            jigbox_project_root=self.checkout,
             cache_root=self.cache,
         )
         return identity
@@ -187,7 +187,7 @@ class PublicationOwnershipTests(_BuildCacheCase):
             path = build_cache.publish_verified_blob(
                 identity,
                 b"payload",
-                constructor_project_root=self.checkout,
+                jigbox_project_root=self.checkout,
                 cache_root=self.cache,
             )
         rec.assert_terminal_and_at_most_once(self)
@@ -301,7 +301,7 @@ class PublicationOwnershipTests(_BuildCacheCase):
         ):
             with recording(build_cache) as rec:
                 with self.assertRaises(build_cache.CapabilityError):
-                    build_cache.acquire_constructor_project_build_lock(
+                    build_cache.acquire_jigbox_project_build_lock(
                         self.checkout, cache_root=self.cache
                     )
         rec.assert_terminal_and_at_most_once(self)
@@ -326,7 +326,7 @@ class PublicationStreamCleanupTests(_BuildCacheCase):
         return build_cache.publish_verified_blob(
             identity,
             b"payload",
-            constructor_project_root=self.checkout,
+            jigbox_project_root=self.checkout,
             cache_root=self.cache,
         )
 
@@ -432,7 +432,7 @@ class PublicationInitializationFailureTests(_BuildCacheCase):
         return build_cache.publish_verified_blob(
             identity,
             b"payload",
-            constructor_project_root=self.checkout,
+            jigbox_project_root=self.checkout,
             cache_root=self.cache,
         )
 

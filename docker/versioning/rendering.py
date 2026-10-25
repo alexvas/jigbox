@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 _CONTAINER_PI_HOME = "/home/dev/.pi"
 
 # Fixed read-only container root for runtime artifact mounts.
-_RUNTIME_ARTIFACT_ROOT = "/run/pi-cli/runtime-artifacts"
+_RUNTIME_ARTIFACT_ROOT = "/run/jigbox/runtime-artifacts"
 
 # No-follow directory-open flags shared by the descriptor-relative publisher.
 _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -82,7 +82,7 @@ class ArtifactMount:
     verified runtime artifact blob.
 
     The *container_target* MUST be a canonical path beneath
-    ``/run/pi-cli/runtime-artifacts``, derived solely from the
+    ``/run/jigbox/runtime-artifacts``, derived solely from the
     validated integrity digest.  Traversal segments, absolute
     paths outside the canonical root, and non-canonical
     targets are rejected before the renderer emits any mount
@@ -93,7 +93,7 @@ class ArtifactMount:
 
     container_target: str
     """Canonical read-only mount target inside the container
-    (e.g. ``"/run/pi-cli/runtime-artifacts/sha512/<digest>"``)."""
+    (e.g. ``"/run/jigbox/runtime-artifacts/sha512/<digest>"``)."""
 
 
 def plan_artifact_mounts(
@@ -104,7 +104,7 @@ def plan_artifact_mounts(
     *host_path* is passed through directly from each blob — the
     planner does **not** reconstruct cache paths.  *container_target*
     is derived from the blob's integrity via ``_derive_artifact_id``,
-    always beneath the fixed ``/run/pi-cli/runtime-artifacts`` root.
+    always beneath the fixed ``/run/jigbox/runtime-artifacts`` root.
 
     Duplicate integrities are collapsed into a single mount.
     Results are sorted by *container_target* for determinism.
@@ -206,7 +206,7 @@ class Materialized:
 
 @dataclass(frozen=True)
 class Prospective:
-    name: str = "constructor-artifacts"
+    name: str = "jigbox-artifacts"
 
     @property
     def path(self) -> None:
@@ -227,7 +227,7 @@ class BuildRenderInputs:
     Every attribute maps to a concrete Docker CLI argument.  The
     renderer produces a ``tuple[str, ...]`` argument vector from this
     container without invoking Docker, resolving overrides, or reading
-    ``docker-constructor.toml``.
+    ``jigbox.toml``.
     """
 
     build_context: str
@@ -373,7 +373,7 @@ class RunRenderInputs:
 
     projection_container_path: str
     """Fixed read-only mount path inside the container
-    (e.g. ``"/run/pi-cli/docker-constructor.runtime.toml"``).
+    (e.g. ``"/run/jigbox/jigbox.runtime.toml"``).
     """
 
     pi_home_host: str
@@ -510,7 +510,7 @@ def _emit_build_args(args: list[str], proj: EffectiveBuildProjection) -> None:
 
 
 # Deterministic proxy build-argument order (task 2.4/2.8).  The endpoint is
-# carried through a constructor-specific argument (never a same-named proxy
+# carried through a Jigbox-specific argument (never a same-named proxy
 # ARG, which an inherited base-image ENV would override) and the Dockerfile
 # helper exports it into every standard proxy variable, so SOCKS support stays
 # best-effort instead of being claimed.
@@ -518,7 +518,7 @@ _PROXY_URL_ARG = "PI_CORPORATE_PROXY_URL"
 _PROXY_BYPASS_ARG = "PI_CORPORATE_NO_PROXY"
 
 # Fixed container-side system CA bundle.  The Dockerfile receives it via a
-# constructor-specific build argument (never a same-named SSL_CERT_FILE or
+# Jigbox-specific build argument (never a same-named SSL_CERT_FILE or
 # NODE_EXTRA_CA_CERTS ARG, which an inherited base-image ENV would override).
 _SYSTEM_CA_BUNDLE = SYSTEM_CA_BUNDLE
 _CORPORATE_CA_PATH_ARG = "PI_CORPORATE_CA_PATH"
@@ -560,7 +560,7 @@ def _emit_corporate_trust_build_args(
     """Append corporate-trust build arguments only when trust is enabled.
 
     Emits an explicit ``CORPORATE_TRUST_ENABLED=true`` signal that gates the
-    Dockerfile trust replacement, plus a constructor-specific CA-path argument
+    Dockerfile trust replacement, plus a Jigbox-specific CA-path argument
     that the Dockerfile conditionally exports into the client variables.  All
     are supplied as build arguments (never persisted as image ``ENV``) and
     disabled builds receive none, so a stale bundle or an inherited client
@@ -647,9 +647,7 @@ def _validate_build_projection(proj: EffectiveBuildProjection) -> None:
 
 # ── run-vector helpers ──────────────────────────────────────────────
 
-_PROJECTION_CANONICAL_CONTAINER_PATH: str = (
-    "/run/pi-cli/docker-constructor.runtime.toml"
-)
+_PROJECTION_CANONICAL_CONTAINER_PATH: str = "/run/jigbox/jigbox.runtime.toml"
 
 
 def _validate_run_inputs(inputs: RunRenderInputs) -> None:
@@ -714,7 +712,7 @@ def _validate_run_inputs(inputs: RunRenderInputs) -> None:
             )
         all_dsts.add(p)
 
-    artifact_root = "/run/pi-cli/runtime-artifacts"
+    artifact_root = "/run/jigbox/runtime-artifacts"
     seen_sources: set[str] = set()
     for mount in inputs.artifact_mounts:
         if inputs.validate_artifact_sources:
@@ -859,11 +857,10 @@ def _validate_projection_host_path(
             f"projection, got {host_path!r}"
         )
 
-    # Reject docker-constructor.toml explicitly (the reviewed source).
-    if parts[-1] == "docker-constructor.toml":
+    # Reject jigbox.toml explicitly (the reviewed source).
+    if parts[-1] == "jigbox.toml":
         raise ValueError(
-            f"projection_host_path must not be docker-constructor.toml, "
-            f"got {host_path!r}"
+            f"projection_host_path must not be jigbox.toml, got {host_path!r}"
         )
 
 
@@ -883,7 +880,7 @@ def _emit_run_mount(
 
 
 def _emit_client_ca_run_env(args: list[str]) -> None:
-    """Append the closed constructor-owned client CA environment mapping.
+    """Append the closed Jigbox-owned client CA environment mapping.
 
     Every name and value is a fixed module constant; no caller-supplied or
     host-derived value is accepted.  The caller must emit this only on the
@@ -917,7 +914,7 @@ def render_build_vector(inputs: BuildRenderInputs) -> tuple[str, ...]:
     """Render a deterministic ``docker build`` argument vector.
 
     Returns a ``tuple[str, ...]`` suitable for ``subprocess.run``.
-    The renderer never invokes Docker, reads ``docker-constructor.toml``,
+    The renderer never invokes Docker, reads ``jigbox.toml``,
     or resolves overrides.
 
     Raises:
@@ -951,7 +948,7 @@ def render_build_vector(inputs: BuildRenderInputs) -> tuple[str, ...]:
     # plan.  Keep prospective contexts exclusively in dry-run presentation.
     if not isinstance(inputs.named_context, Materialized):
         raise EffectiveConfigError(
-            "executable build rendering requires a materialized constructor-artifacts context"
+            "executable build rendering requires a materialized jigbox-artifacts context"
         )
 
     # 3.  Build the deterministic argument vector.
@@ -972,9 +969,7 @@ def render_build_vector(inputs: BuildRenderInputs) -> tuple[str, ...]:
     if inputs.pull:
         args.append("--pull")
 
-    args.extend(
-        ("--build-context", f"constructor-artifacts={inputs.named_context.path}")
-    )
+    args.extend(("--build-context", f"jigbox-artifacts={inputs.named_context.path}"))
 
     # Build arguments — deterministic order matching the Dockerfile ARGs.
     _emit_build_args(args, inputs.projection)
@@ -1134,9 +1129,7 @@ def render_prospective_build_display(
         args.append("--no-cache")
     if inputs.pull:
         args.append("--pull")
-    args.extend(
-        ("--build-context", "constructor-artifacts=<prospective:not-materialized>")
-    )
+    args.extend(("--build-context", "jigbox-artifacts=<prospective:not-materialized>"))
     _emit_build_args(args, inputs.projection)
     _emit_proxy_build_args(args, inputs)
     _emit_corporate_trust_build_args(args, inputs)
@@ -1155,8 +1148,8 @@ def render_prospective_build_display(
     # This is presentation metadata, not shell input; retain the required
     # stable token instead of shell-quoting its angle brackets.
     display = display.replace(
-        "'constructor-artifacts=<prospective:not-materialized>'",
-        "constructor-artifacts=<prospective:not-materialized>",
+        "'jigbox-artifacts=<prospective:not-materialized>'",
+        "jigbox-artifacts=<prospective:not-materialized>",
     )
     return "Planned build (not executable)\n" + display
 
@@ -1262,7 +1255,7 @@ def write_effective_inventory(
     When *repo_root* and *output_path* are provided, the path is validated:
 
     * Must be a relative path inside *repo_root*
-    * Must not be the authoritative ``docker-constructor.toml``
+    * Must not be the authoritative ``jigbox.toml``
     * Must not contain ``..`` traversal or absolute paths
     * Must not resolve to a symlink pointing outside *repo_root*
 
@@ -1332,7 +1325,7 @@ def _validate_inventory_output(repo_root: Path, relative_path: str) -> Path:
     Rejects:
     * Absolute paths
     * ``..`` traversal
-    * The authoritative ``docker-constructor.toml``
+    * The authoritative ``jigbox.toml``
     * Symlink escapes (resolved real path outside repo_root)
     """
     repo_root = repo_root.resolve()
@@ -1350,11 +1343,11 @@ def _validate_inventory_output(repo_root: Path, relative_path: str) -> Path:
             f"{relative_path!r} contains '..'"
         )
 
-    # Reject docker-constructor.toml (exact match only, not prefixed)
+    # Reject jigbox.toml (exact match only, not prefixed)
     norm = Path(relative_path).as_posix()
-    if norm in ("docker-constructor.toml", "./docker-constructor.toml"):
+    if norm in ("jigbox.toml", "./jigbox.toml"):
         raise EffectiveInventoryOutputError(
-            "Effective inventory output cannot be docker-constructor.toml "
+            "Effective inventory output cannot be jigbox.toml "
             "(the authoritative source)"
         )
 
@@ -1863,8 +1856,8 @@ def write_effective_build(
 ) -> Path:
     """Write the effective build projection durably into verified state.
 
-    The destination is always the selected constructor project's external
-    ``generated/docker-constructor.build.effective.toml``.  The supplied (or
+    The destination is always the selected Jigbox project's external
+    ``generated/jigbox.build.effective.toml``.  The supplied (or
     resolved) ``ProjectState`` is re-verified with :func:`validate_project_state`,
     which recomputes the canonical project identity and namespace name and
     re-reads ``project.json`` through a retained no-follow namespace
@@ -1892,7 +1885,7 @@ def write_effective_build(
     elif project_state.project_path != repo_root:
         raise EffectiveInventoryOutputError(
             f"project state belongs to {project_state.project_path!r}, "
-            f"not the constructor project {repo_root!r}"
+            f"not the Jigbox project {repo_root!r}"
         )
 
     # Validate the projection in memory before touching any existing file.
@@ -1900,7 +1893,7 @@ def write_effective_build(
     validate_effective_build(data)
     payload = _serialize_toml_bytes(data)
 
-    destination_name = "docker-constructor.build.effective.toml"
+    destination_name = "jigbox.build.effective.toml"
     ops = PosixFileOps()
     generated_owner: OwnedDescriptor | None = None
     generated: DirectoryCapability | None = None

@@ -68,7 +68,7 @@ cleanup() {
   if command -v docker >/dev/null 2>&1; then
     mapfile -t containers < <(sort -u "$RESOURCE_FILE" 2>/dev/null || true)
     ((${#containers[@]} == 0)) || docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
-    mapfile -t networks < <(docker network ls -q --filter "label=com.docker-constructor.phase6-run=$RUN_ID" 2>/dev/null || true)
+    mapfile -t networks < <(docker network ls -q --filter "label=com.jigbox.phase6-run=$RUN_ID" 2>/dev/null || true)
     for network in "${networks[@]}"; do docker network rm "$network" >/dev/null 2>&1 || true; done
   fi
   [[ $STATUS -eq 0 ]] || STATUS=$rc

@@ -545,7 +545,7 @@ def create_artifact_snapshot(
     selected: Iterable[SelectedBuildArtifact],
     blobs: Iterable[Path],
     *,
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
     derived: DerivedEnvironmentSource | None = None,
@@ -564,7 +564,7 @@ def create_artifact_snapshot(
     if {entry.name for entry, _ in entries} != set(_LOGICAL_NAMES):
         raise SnapshotError("snapshot requires exactly the selected reviewed artifacts")
     paths = prepare_build_cache(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     staging = Path(tempfile.mkdtemp(prefix="transaction-", dir=paths.generated_root))
     try:

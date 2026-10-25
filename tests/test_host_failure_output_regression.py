@@ -10,13 +10,13 @@ from unittest.mock import patch
 
 from docker.npm_environment.execution import _exit_failure, _timeout_error
 from docker.versioning.build_orchestration import BuildResult, _host_failure_context
-from docker.versioning.constructor_project import ConstructorProject
 from docker.versioning.dispatch_types import ExitKind
 from docker.versioning.host_presentation import (
     TerminalHostRenderer,
     format_failure_report,
 )
 from docker.versioning.host_progress import HostDiagnosticStream, HostPhase, HostStep
+from docker.versioning.jigbox_project import JigboxProject
 
 
 class TestRetainedFailureContext(unittest.TestCase):
@@ -119,7 +119,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
     def test_live_actor_owns_final_report_and_generic_message_is_suppressed(
         self,
     ) -> None:
-        from docker.constructor_cli import CommandRequest, _real_dispatcher
+        from docker.jigbox_cli import CommandRequest, _real_dispatcher
 
         error = _exit_failure(1, stderr="npm ERR! actor tail", stdout="")
         result = BuildResult(
@@ -129,7 +129,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
         )
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="text",
             verbose=False,
             color="auto",
@@ -152,7 +152,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
     def test_failed_live_report_admission_is_not_retried_by_generic_writer(
         self,
     ) -> None:
-        from docker.constructor_cli import CommandRequest, _real_dispatcher
+        from docker.jigbox_cli import CommandRequest, _real_dispatcher
 
         error = _exit_failure(1, stderr="not retried", stdout="")
         result = BuildResult(
@@ -162,7 +162,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
         )
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="text",
             verbose=False,
             color="auto",
@@ -180,7 +180,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
         self.assertIn("not retried", converted.message or "")
         self.assertTrue(converted.message_owned_by_presentation)
 
-        from docker.constructor_cli import _render
+        from docker.jigbox_cli import _render
 
         stdout, stderr = _render(
             "build",
@@ -195,12 +195,12 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
         self.assertEqual("", stderr)
 
     def test_renderer_failure_keeps_actor_ownership_and_report(self) -> None:
-        from docker.constructor_cli import CommandRequest, _real_dispatcher
+        from docker.jigbox_cli import CommandRequest, _real_dispatcher
 
         error = _exit_failure(1, stderr="renderer failure tail", stdout="")
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="text",
             verbose=False,
             color="never",
@@ -224,7 +224,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
         self.assertEqual(1, len(session.reports))
 
     def test_json_retains_one_structured_failure_document(self) -> None:
-        from docker.constructor_cli import CommandRequest, _real_dispatcher, _render
+        from docker.jigbox_cli import CommandRequest, _real_dispatcher, _render
 
         error = _exit_failure(1, stderr="json retained tail", stdout="")
         result = BuildResult(
@@ -234,7 +234,7 @@ class TestLiveFinalReportOwnership(unittest.TestCase):
         )
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="json",
             verbose=False,
             color="never",

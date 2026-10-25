@@ -3,9 +3,9 @@
 Phase 1 delivers a pure path-resolution layer only:
 
 * ``resolve_default_root(xdg_cache_home, *, home) -> Path`` returns the
-  explicit ``${XDG_CACHE_HOME}/docker-constructor`` candidate only when
+  explicit ``${XDG_CACHE_HOME}/jigbox`` candidate only when
   ``XDG_CACHE_HOME`` is non-empty and absolute, otherwise the
-  ``~/.cache/docker-constructor`` fallback candidate.
+  ``~/.cache/jigbox`` fallback candidate.
 * ``resolve_local_root(value, *, xdg_cache_home, home) -> Path | None``
   lexically validates a local ``[cache].dir`` override and returns the
   normalized dedicated root, or ``None`` when no override is configured.
@@ -38,11 +38,11 @@ _CACHE_STORAGE_PATH = _REPO_ROOT / "docker" / "versioning" / "cache_storage.py"
 # Modules cache_storage.py must not import.  cache.py owns HTTP entry
 # format/TTL; artifact_cache.py/verification.py own content addressing,
 # blob verification, locks, and atomic publication; transports.py owns
-# transport construction; constructor_cli.py and launcher.py are CLI and
+# transport construction; jigbox_cli.py and launcher.py are CLI and
 # container-launch boundaries.
 _FORBIDDEN_MODULES = frozenset(
     {
-        "docker.constructor_cli",
+        "docker.jigbox_cli",
         "docker.launcher",
         "docker.transactions",
         "docker.filesystem",
@@ -230,7 +230,7 @@ class TestCacheStorageModuleBoundary(unittest.TestCase):
 
 
 class TestDefaultRootResolution(_PureResolutionTestCase):
-    """1.2 — pure resolution of the XDG-based default constructor root."""
+    """1.2 — pure resolution of the XDG-based default Jigbox cache root."""
 
     def _resolve(self, xdg: str | None, home: Path) -> Path:
         cache_storage = _cache_storage()
@@ -238,29 +238,29 @@ class TestDefaultRootResolution(_PureResolutionTestCase):
 
     def test_explicit_absolute_xdg_produces_candidate(self) -> None:
         root = self._resolve("/xdg/cache", Path("/home/user"))
-        self.assertEqual(root, Path("/xdg/cache/docker-constructor"))
+        self.assertEqual(root, Path("/xdg/cache/jigbox"))
 
     def test_trailing_slash_xdg_produces_candidate(self) -> None:
         root = self._resolve("/xdg/cache/", Path("/home/user"))
-        self.assertEqual(root, Path("/xdg/cache/docker-constructor"))
+        self.assertEqual(root, Path("/xdg/cache/jigbox"))
 
     def test_empty_xdg_falls_back_to_home_cache(self) -> None:
         root = self._resolve("", Path("/home/user"))
-        self.assertEqual(root, Path("/home/user/.cache/docker-constructor"))
+        self.assertEqual(root, Path("/home/user/.cache/jigbox"))
 
     def test_none_xdg_falls_back_to_home_cache(self) -> None:
         root = self._resolve(None, Path("/home/user"))
-        self.assertEqual(root, Path("/home/user/.cache/docker-constructor"))
+        self.assertEqual(root, Path("/home/user/.cache/jigbox"))
 
     def test_relative_xdg_falls_back_to_home_cache(self) -> None:
         for value in ("relative", "./cache", "../cache"):
             with self.subTest(value=value):
                 root = self._resolve(value, Path("/home/user"))
-                self.assertEqual(root, Path("/home/user/.cache/docker-constructor"))
+                self.assertEqual(root, Path("/home/user/.cache/jigbox"))
 
     def test_tilde_prefixed_xdg_falls_back_to_home_cache(self) -> None:
         root = self._resolve("~/cache", Path("/home/user"))
-        self.assertEqual(root, Path("/home/user/.cache/docker-constructor"))
+        self.assertEqual(root, Path("/home/user/.cache/jigbox"))
 
 
 class TestLocalRootResolution(_PureResolutionTestCase):
@@ -298,27 +298,19 @@ class TestLocalRootResolution(_PureResolutionTestCase):
         self.assertIsNone(self._resolve(None))
 
     def test_absolute_dedicated_child_of_xdg_accepted(self) -> None:
-        root = self._resolve("/xdg/cache/docker-constructor-custom")
-        self.assertEqual(root, Path("/xdg/cache/docker-constructor-custom"))
+        root = self._resolve("/xdg/cache/jigbox-custom")
+        self.assertEqual(root, Path("/xdg/cache/jigbox-custom"))
 
     def test_absolute_non_xdg_dedicated_root_accepted(self) -> None:
-        root = self._resolve("/opt/constructor-cache")
-        self.assertEqual(root, Path("/opt/constructor-cache"))
+        root = self._resolve("/opt/jigbox-cache")
+        self.assertEqual(root, Path("/opt/jigbox-cache"))
 
     def test_lexical_variants_of_dedicated_child_normalized(self) -> None:
         variants = {
-            "/xdg/cache/docker-constructor-custom/": (
-                "/xdg/cache/docker-constructor-custom"
-            ),
-            "/xdg/cache/docker-constructor-custom/.": (
-                "/xdg/cache/docker-constructor-custom"
-            ),
-            "/xdg/cache/./docker-constructor-custom": (
-                "/xdg/cache/docker-constructor-custom"
-            ),
-            "/xdg/cache/sub/../docker-constructor-custom": (
-                "/xdg/cache/docker-constructor-custom"
-            ),
+            "/xdg/cache/jigbox-custom/": ("/xdg/cache/jigbox-custom"),
+            "/xdg/cache/jigbox-custom/.": ("/xdg/cache/jigbox-custom"),
+            "/xdg/cache/./jigbox-custom": ("/xdg/cache/jigbox-custom"),
+            "/xdg/cache/sub/../jigbox-custom": ("/xdg/cache/jigbox-custom"),
         }
         for value, expected in variants.items():
             with self.subTest(value=value):
@@ -335,7 +327,7 @@ class TestLocalRootResolution(_PureResolutionTestCase):
                 self._assert_rejected(value, pattern="absolute")
 
     def test_tilde_prefixed_local_root_rejected(self) -> None:
-        for value in ("~/cache", "~/.cache/docker-constructor"):
+        for value in ("~/cache", "~/.cache/jigbox"):
             with self.subTest(value=value):
                 self._assert_rejected(value, pattern="absolute")
 
@@ -407,7 +399,7 @@ class TestCacheChildDerivation(_PureResolutionTestCase):
         cache_storage = _cache_storage()
         return self._guarded(
             cache_storage.resolve_local_root,
-            "/xdg/cache/docker-constructor-custom",
+            "/xdg/cache/jigbox-custom",
             xdg_cache_home=self.XDG,
             home=self.HOME,
         )

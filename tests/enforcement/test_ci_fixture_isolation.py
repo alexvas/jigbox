@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
-from tests import test_constructor_build_materialization as materialization
-from tests import test_constructor_phase4_named_context as named_context
+from tests import test_jigbox_build_materialization as materialization
+from tests import test_jigbox_phase4_named_context as named_context
 from tests import test_process_strict_actions_and_reporting as action_reporting
 from tests.enforcement.green_fixtures import read_text
 from tests.enforcement.python_check_fixtures import REPO_ROOT
@@ -95,5 +95,5 @@ def test_cleanup_requests_have_independent_project_lock_identities(tmp_path):
     assert first.project_root != second.project_root
     assert first.repo_root == first.project_root
     assert second.repo_root == second.project_root
-    assert first.inventory_path == str(tmp_path / "first/docker-constructor.toml")
-    assert second.inventory_path == str(tmp_path / "second/docker-constructor.toml")
+    assert first.inventory_path == str(tmp_path / "first/jigbox.toml")
+    assert second.inventory_path == str(tmp_path / "second/jigbox.toml")

@@ -34,7 +34,7 @@ from tests.descriptor_ownership_support import (
     recording,
     secondary_diagnostics,
 )
-from tests.test_constructor_build_materialization import RecordingTransport
+from tests.test_jigbox_build_materialization import RecordingTransport
 
 
 def _selected(payload: bytes = b"payload") -> SelectedBuildArtifact:
@@ -68,7 +68,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
         with recording(materialization_module) as rec:
             path = materialize_artifact(
                 _selected(),
-                constructor_project_root=root,
+                jigbox_project_root=root,
                 cache_root=cache,
                 transport=transport,
             )
@@ -82,7 +82,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
             with self.assertRaises(MaterializationError):
                 materialize_artifact(
                     _selected(),
-                    constructor_project_root=root,
+                    jigbox_project_root=root,
                     cache_root=cache,
                     transport=transport,
                 )
@@ -100,7 +100,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                 with self.assertRaises(MaterializationError) as ctx:
                     materialize_artifact(
                         _selected(),
-                        constructor_project_root=root,
+                        jigbox_project_root=root,
                         cache_root=cache,
                         transport=transport,
                     )
@@ -130,7 +130,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                     with self.assertRaises(MaterializationError) as ctx:
                         materialize_artifact(
                             _selected(),
-                            constructor_project_root=root,
+                            jigbox_project_root=root,
                             cache_root=cache,
                             transport=transport,
                         )
@@ -156,7 +156,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                     with self.assertRaises(MaterializationError) as ctx:
                         materialize_artifact(
                             _selected(),
-                            constructor_project_root=root,
+                            jigbox_project_root=root,
                             cache_root=cache,
                             transport=transport,
                         )
@@ -184,7 +184,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                     with self.assertRaises(MaterializationError) as ctx:
                         materialize_artifact(
                             _selected(),
-                            constructor_project_root=root,
+                            jigbox_project_root=root,
                             cache_root=cache,
                             transport=transport,
                         )
@@ -207,7 +207,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                     with self.assertRaises(MaterializationError) as ctx:
                         materialize_artifact(
                             _selected(),
-                            constructor_project_root=root,
+                            jigbox_project_root=root,
                             cache_root=cache,
                             transport=transport,
                         )
@@ -241,7 +241,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                     with self.assertRaises(MaterializationError) as ctx:
                         materialize_artifact(
                             _selected(),
-                            constructor_project_root=root,
+                            jigbox_project_root=root,
                             cache_root=cache,
                             transport=transport,
                         )
@@ -262,7 +262,7 @@ class MaterializeArtifactOwnershipTests(unittest.TestCase):
                 with self.assertRaises(MaterializationError) as ctx:
                     materialize_artifact(
                         _selected(),
-                        constructor_project_root=root,
+                        jigbox_project_root=root,
                         cache_root=cache,
                         transport=transport,
                     )

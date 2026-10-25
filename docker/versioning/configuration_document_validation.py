@@ -1,4 +1,4 @@
-"""Shared, safe parsing boundary for fixed constructor TOML documents."""
+"""Shared, safe parsing boundary for fixed Jigbox TOML documents."""
 
 from __future__ import annotations
 

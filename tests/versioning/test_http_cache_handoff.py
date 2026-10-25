@@ -3,7 +3,7 @@ dedicated cache root before DiskCache writes.
 
 These tests pin the Phase 2 boundary:
 
-* ``build_transports()`` resolves and prepares the constructor cache root
+* ``build_transports()`` resolves and prepares the Jigbox cache root
   through ``cache_storage`` (``prepare_local_root`` / ``prepare_default_root``)
   and derives the HTTP directory with ``versioning_child``.
 * ``DiskCache`` only ever receives that already-prepared directory and never
@@ -76,7 +76,7 @@ class TestTransportRootPreparation(_HandoffTestCase):
         disk = config.http.disk
         self.assertIsNotNone(disk)
 
-        versioning = xdg / "docker-constructor" / "versioning"
+        versioning = xdg / "jigbox" / "versioning"
         self.assertEqual(_mode(versioning), 0o700)
 
         disk.set(
@@ -98,7 +98,7 @@ class TestTransportRootPreparation(_HandoffTestCase):
         self.assertIsNotNone(disk)
 
         self.assertEqual(_mode(xdg), 0o700)
-        versioning = xdg / "docker-constructor" / "versioning"
+        versioning = xdg / "jigbox" / "versioning"
         self.assertEqual(_mode(versioning), 0o700)
 
     def test_unsafe_local_root_fails_before_write(self) -> None:
@@ -110,7 +110,7 @@ class TestTransportRootPreparation(_HandoffTestCase):
                 with self.assertRaises(CacheStorageError):
                     self._build(xdg=str(xdg), local_dir=bad)
 
-        self.assertFalse((xdg / "docker-constructor").exists())
+        self.assertFalse((xdg / "jigbox").exists())
         self.assertFalse((self.home / ".cache").exists())
 
     def test_reviewed_ttl_is_used_with_and_without_local_companion(self) -> None:
@@ -156,7 +156,7 @@ class TestTransportRootPreparation(_HandoffTestCase):
         disk = config.http.disk
         self.assertIsNotNone(disk)
 
-        versioning = xdg / "docker-constructor" / "versioning"
+        versioning = xdg / "jigbox" / "versioning"
         self.assertEqual(_mode(versioning), 0o700)
 
         delegate = FakeHttpTransport()

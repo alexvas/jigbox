@@ -1,7 +1,7 @@
 """Consolidated live-inventory contract lane.
 
 This module is the single place for explicit checks against the
-repository's real ``docker-constructor.toml``.  It asserts only structural
+repository's real ``jigbox.toml``.  It asserts only structural
 and cross-field invariants — successful loading, selected-artifact /
 platform agreement, Pi source contract, effective-state / environment
 propagation, and declared-owner visual headers.  It never pins dependency
@@ -40,7 +40,7 @@ from tests.live_owner_audit import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REAL_INVENTORY = REPO_ROOT / "docker-constructor.toml"
+REAL_INVENTORY = REPO_ROOT / "jigbox.toml"
 
 _PI_PACKAGE = "@earendil-works/pi-coding-agent"
 _PI_REPOSITORY = "earendil-works/pi"
@@ -50,7 +50,7 @@ _PLATFORM = "linux-amd64"
 
 def _load_text(text: str):
     with tempfile.TemporaryDirectory() as td:
-        path = Path(td) / "docker-constructor.toml"
+        path = Path(td) / "jigbox.toml"
         path.write_text(text)
         return load_inventory(path)
 

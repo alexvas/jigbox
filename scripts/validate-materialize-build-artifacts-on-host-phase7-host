@@ -10,61 +10,61 @@ readonly PREFIX="dc-materialize-phase7-host"
 # here explicitly so the host validation remains reviewable and noninteractive.
 readonly VALIDATION_MODULES=(
   # Inventory, digest, project identity, and cache security.
-  tests.test_constructor_inventory_build
-  tests.test_constructor_inventory_root
-  tests.test_constructor_inventory_runtime
-  tests.test_constructor_build_digest_identity
-  tests.test_constructor_build_projection
-  tests.test_constructor_project_state_phase1
-  tests.test_constructor_build_cache_paths
-  tests.test_constructor_build_cache_permissions
-  tests.test_constructor_cache_contracts
-  tests.test_constructor_cache_documentation
-  tests.test_constructor_cross_consumer_cache
-  tests.test_constructor_evidence_collector
+  tests.test_jigbox_inventory_build
+  tests.test_jigbox_inventory_root
+  tests.test_jigbox_inventory_runtime
+  tests.test_jigbox_build_digest_identity
+  tests.test_jigbox_build_projection
+  tests.test_jigbox_project_state_phase1
+  tests.test_jigbox_build_cache_paths
+  tests.test_jigbox_build_cache_permissions
+  tests.test_jigbox_cache_contracts
+  tests.test_jigbox_cache_documentation
+  tests.test_jigbox_cross_consumer_cache
+  tests.test_jigbox_evidence_collector
   # Transaction and host materialization lifecycle.
-  tests.test_constructor_build_transactions
-  tests.test_constructor_build_persistence
-  tests.test_constructor_build_materialization
-  tests.test_constructor_materialization
-  tests.test_constructor_build_orchestration
+  tests.test_jigbox_build_transactions
+  tests.test_jigbox_build_persistence
+  tests.test_jigbox_build_materialization
+  tests.test_jigbox_materialization
+  tests.test_jigbox_build_orchestration
   # Corporate-network configuration across build, run, docs, and npm.
-  tests.test_constructor_corporate_network_acceptance_red
-  tests.test_constructor_corporate_network_build_red
-  tests.test_constructor_corporate_network_docs_red
-  tests.test_constructor_corporate_network_red
-  tests.test_constructor_corporate_network_run_red
+  tests.test_jigbox_corporate_network_acceptance_red
+  tests.test_jigbox_corporate_network_build_red
+  tests.test_jigbox_corporate_network_docs_red
+  tests.test_jigbox_corporate_network_red
+  tests.test_jigbox_corporate_network_run_red
   tests.test_npm_environment_corporate_network
   # Snapshot, build-vector, BuildKit, Dockerfile, and output contracts.
-  tests.test_constructor_build_snapshot
-  tests.test_constructor_phase4_named_context
-  tests.test_constructor_build_vector
-  tests.test_constructor_buildkit_cache
+  tests.test_jigbox_build_snapshot
+  tests.test_jigbox_phase4_named_context
+  tests.test_jigbox_build_vector
+  tests.test_jigbox_buildkit_cache
   tests.test_dockerfile_contracts
-  tests.test_constructor_build_output
-  tests.test_constructor_build_output_acceptance
+  tests.test_jigbox_build_output
+  tests.test_jigbox_build_output_acceptance
   # Pi assembly, admission, verification, and public interface.
-  tests.test_constructor_pi_inventory
-  tests.test_constructor_pi_release
-  tests.test_constructor_pi_assembly
-  tests.test_constructor_pi_consumer
-  tests.test_constructor_pi_snapshot
-  tests.test_constructor_pi_verify
-  tests.test_constructor_verification
+  tests.test_jigbox_pi_inventory
+  tests.test_jigbox_pi_release
+  tests.test_jigbox_pi_assembly
+  tests.test_jigbox_pi_consumer
+  tests.test_jigbox_pi_snapshot
+  tests.test_jigbox_pi_verify
+  tests.test_jigbox_verification
   # Runtime projection, installation, cache migration, launch, and access.
-  tests.test_constructor_runtime_dto
-  tests.test_constructor_runtime_projection
-  tests.test_constructor_runtime_installer
-  tests.test_constructor_runtime_cache_migration
-  tests.test_constructor_runtime_lifecycle
-  tests.test_constructor_runtime_verification
-  tests.test_constructor_launcher
-  tests.test_constructor_run_vector
-  tests.test_constructor_host_access_acceptance
-  tests.test_constructor_host_access_launch_red
-  tests.test_constructor_host_access_verify_red
-  # End-to-end acceptance for the combined constructor boundary.
-  tests.test_constructor_acceptance
+  tests.test_jigbox_runtime_dto
+  tests.test_jigbox_runtime_projection
+  tests.test_jigbox_runtime_installer
+  tests.test_jigbox_runtime_cache_migration
+  tests.test_jigbox_runtime_lifecycle
+  tests.test_jigbox_runtime_verification
+  tests.test_jigbox_launcher
+  tests.test_jigbox_run_vector
+  tests.test_jigbox_host_access_acceptance
+  tests.test_jigbox_host_access_launch_red
+  tests.test_jigbox_host_access_verify_red
+  # End-to-end acceptance for the combined Jigbox boundary.
+  tests.test_jigbox_acceptance
 )
 
 usage() {
@@ -98,7 +98,7 @@ readonly EVIDENCE_DIR
 readonly LOG="$EVIDENCE_DIR/validation.log"
 readonly REPORT="$EVIDENCE_DIR/report.json"
 readonly RUN_ID="$PREFIX-$$-$(date -u +%s)"
-readonly IMAGE_TAG="docker-constructor-phase7-validation:$RUN_ID"
+readonly IMAGE_TAG="jigbox-phase7-validation:$RUN_ID"
 readonly STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 STATUS=1
 DETAIL="validation did not complete"
@@ -170,7 +170,7 @@ command -v timeout >/dev/null 2>&1 || { DETAIL='GNU timeout is required'; exit 2
 # Keep every implicit test cache, home, and temporary path inside one disposable
 # filesystem. Snapshot tests can then exercise their required hard-link path,
 # and runtime tests cannot observe or collide with the invoking user's state.
-WORK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/constructor-phase7.XXXXXX")"
+WORK_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jigbox-phase7.XXXXXX")"
 chmod 755 -- "$WORK_ROOT"
 mkdir -m 700 -- "$WORK_ROOT/cache-home" "$WORK_ROOT/test-home"
 mkdir -m 1777 -- "$WORK_ROOT/tmp"
@@ -200,7 +200,7 @@ for module in "${VALIDATION_MODULES[@]}"; do
   mkdir -m 1777 -- "$module_root/tmp"
   chmod 1777 -- "$module_root/tmp"
   targets=("$module")
-  if [[ "$module" == tests.test_constructor_acceptance ]]; then
+  if [[ "$module" == tests.test_jigbox_acceptance ]]; then
     # Acceptance cases patch facade-wide collaborators and some host setups
     # retain enough ambient state to make later cases order-dependent. Keep the
     # complete module inventory while isolating every case in its own process.
@@ -240,21 +240,21 @@ done
 # required derived Pi evidence context and is not a valid full-image builder.
 printf '[%s] Running privileged ownership and workspace validation\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 timeout --signal=TERM --kill-after=30 "$TIMEOUT_SECONDS" scripts/validate-phase4
-# Build from a disposable constructor-project copy after independent recursive
+# Build from a disposable Jigbox-project copy after independent recursive
 # transfer to docker-dev. The invoking user retains read/traverse access, while
 # all generated state is redirected outside the project.
-PROJECT="$WORK_ROOT/constructor-project"
+PROJECT="$WORK_ROOT/Jigbox-project"
 PRIMARY="$WORK_ROOT/primary-workspace"
 EXTRA="$WORK_ROOT/extra-workspace"
 CACHE_HOME="$WORK_ROOT/cache-home"
 mkdir -m 755 -- "$PRIMARY" "$EXTRA"
 cp -a -- "$ROOT" "$PROJECT"
 rm -rf -- "$PROJECT/.git" "$PROJECT/.docker-cache" "$PROJECT/.docker-generated" \
-  "$PROJECT/docker-constructor.local.toml" "$PROJECT/validation-evidence"
+  "$PROJECT/jigbox.local.toml" "$PROJECT/validation-evidence"
 # The real launch validates workspace and runtime-namespace behavior, not npm
 # transport availability. Use a schema-valid empty extension set so transient
 # registry/TLS behavior cannot prevent the container boundary from running.
-python3 -B - "$PROJECT/docker-constructor.toml" <<'PY'
+python3 -B - "$PROJECT/jigbox.toml" <<'PY'
 import pathlib, sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 marker = "# Pi extensions — installed at runtime"
@@ -292,12 +292,12 @@ printf '[%s] Running linux-amd64 build from foreign-owned readable project\n' "$
   cd -- "$PROJECT"
   XDG_CACHE_HOME="$CACHE_HOME" PYTHONDONTWRITEBYTECODE=1 \
     timeout --signal=TERM --kill-after=30 "$TIMEOUT_SECONDS" \
-    python3 -B "$PROJECT/docker/docker-constructor.py" \
+    python3 -B "$PROJECT/docker/jigbox.py" \
       --project-directory "$PROJECT" --color never \
       build --platform linux-amd64 --yes --tag "$IMAGE_TAG"
 )
 
-# Resolve the authoritative constructor-project namespace after the build and
+# Resolve the authoritative Jigbox-project namespace after the build and
 # prove the real launch neither creates project state for mounted workspaces nor
 # publishes its runtime projection anywhere outside that namespace.
 NAMESPACE="$(
@@ -307,13 +307,13 @@ from docker.versioning.project_state import resolve_project_state
 print(resolve_project_state(sys.argv[1]).namespace)
 PY
 )"
-[[ "$NAMESPACE" == "$CACHE_HOME/docker-constructor/projects/"* ]] || {
+[[ "$NAMESPACE" == "$CACHE_HOME/jigbox/projects/"* ]] || {
   DETAIL="external project namespace has an unexpected path: $NAMESPACE"; exit 1;
 }
-find "$CACHE_HOME/docker-constructor/projects" -mindepth 1 -maxdepth 1 -type d \
+find "$CACHE_HOME/jigbox/projects" -mindepth 1 -maxdepth 1 -type d \
   -printf '%f\n' | sort > "$EVIDENCE_DIR/namespaces-before-launch.txt"
 [[ "$(wc -l < "$EVIDENCE_DIR/namespaces-before-launch.txt")" -eq 1 ]] || {
-  DETAIL='build created more than the constructor project namespace'; exit 1;
+  DETAIL='build created more than the Jigbox project namespace'; exit 1;
 }
 
 REAL_DOCKER="$(command -v docker)"
@@ -337,14 +337,14 @@ printf '[%s] Launching built image with primary and extra workspaces\n' "$(date 
     PATH="$DOCKER_SHIM:$PATH" PHASE7_REAL_DOCKER="$REAL_DOCKER" \
     PHASE7_DOCKER_ARGV_LOG="$DOCKER_ARGV_LOG" \
     timeout --signal=TERM --kill-after=30 "$TIMEOUT_SECONDS" \
-    python3 -B "$PROJECT/docker/docker-constructor.py" \
+    python3 -B "$PROJECT/docker/jigbox.py" \
       --project-directory "$PROJECT" --color never \
       run --workspace "$PRIMARY" --extra-workspace "$EXTRA" \
       --image "$IMAGE_TAG" --no-tty --no-interactive \
       --chown-on-start 0 -- pi --version
 )
 
-find "$CACHE_HOME/docker-constructor/projects" -mindepth 1 -maxdepth 1 -type d \
+find "$CACHE_HOME/jigbox/projects" -mindepth 1 -maxdepth 1 -type d \
   -printf '%f\n' | sort > "$EVIDENCE_DIR/namespaces-after-launch.txt"
 cmp -s "$EVIDENCE_DIR/namespaces-before-launch.txt" "$EVIDENCE_DIR/namespaces-after-launch.txt" || {
   DETAIL='launch created a generated namespace for a mounted workspace'; exit 1;
@@ -356,14 +356,14 @@ runs = [argv for argv in records if argv and argv[0] == "run"]
 if len(runs) != 1:
     raise SystemExit(f"expected exactly one recorded docker run, got {len(runs)}")
 argv = runs[0]
-for label, path in (("constructor runtime projection", sys.argv[2]),
+for label, path in (("Jigbox runtime projection", sys.argv[2]),
                     ("primary workspace", sys.argv[3]),
                     ("extra workspace", sys.argv[4])):
     if not any(path in arg for arg in argv):
         raise SystemExit(f"docker run did not mount {label} from {path}")
 PY
 then
-  DETAIL='real launch did not use the required constructor/workspace mounts'
+  DETAIL='real launch did not use the required Jigbox/workspace mounts'
   exit 1
 fi
 
@@ -371,7 +371,7 @@ manifest "$PROJECT" "$EVIDENCE_DIR/project-after-launch.json"
 manifest "$PRIMARY" "$EVIDENCE_DIR/primary-after.json"
 manifest "$EXTRA" "$EVIDENCE_DIR/extra-after.json"
 cmp -s "$EVIDENCE_DIR/project-before-build.json" "$EVIDENCE_DIR/project-after-launch.json" || {
-  DETAIL='build or launch mutated the constructor project'; exit 1;
+  DETAIL='build or launch mutated the Jigbox project'; exit 1;
 }
 cmp -s "$EVIDENCE_DIR/primary-before.json" "$EVIDENCE_DIR/primary-after.json" || {
   DETAIL='launch mutated the primary workspace'; exit 1;

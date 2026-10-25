@@ -293,9 +293,7 @@ class TestHostOutputDocumentation(unittest.TestCase):
     def test_user_contract_and_example_cover_phase10_behavior(self) -> None:
         root = Path(__file__).resolve().parents[1]
         doc = (root / "docs" / "host-build-output.md").read_text(encoding="utf-8")
-        example = (root / "docker-constructor.local.example.toml").read_text(
-            encoding="utf-8"
-        )
+        example = (root / "jigbox.local.example.toml").read_text(encoding="utf-8")
         for term in (
             "interactive",
             "lines",

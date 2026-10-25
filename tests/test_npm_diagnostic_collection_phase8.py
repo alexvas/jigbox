@@ -17,7 +17,7 @@ deliverables:
   truncation semantics, and is the only retained text;
 * sanitized npm lines become closed structured diagnostics carrying normalized
   hosts and ephemeral ordered URL fingerprints only on the structured branch,
-  without Constructor lifecycle classification, coalescing, or an
+  without Jigbox lifecycle classification, coalescing, or an
   assembler-owned presentation timer.
 """
 
@@ -342,7 +342,7 @@ class TestDiagnosticSelection(unittest.TestCase):
         self.assertNotIn("coalesc", source.lower())
 
     def test_structured_diagnostic_is_the_selection_type(self):
-        # npm text must never be offered as a Constructor lifecycle type.
+        # npm text must never be offered as a Jigbox lifecycle type.
         self.assertNotIn("HostPhaseEvent", inspect.getsource(classify_npm_diagnostic))
         self.assertTrue(issubclass(HostStructuredDiagnostic, object))
 

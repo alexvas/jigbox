@@ -2,7 +2,7 @@
 
 # Pi Docker runtime
 
-Изолированное Docker-окружение для Pi и инструментов разработки. Выбранные версии всех входов, кроме Debian, хранятся в `docker-constructor.toml`; не дублируйте их в README, `.env`, Dockerfile или Compose.
+Изолированное Docker-окружение для Pi и инструментов разработки. Выбранные версии всех входов, кроме Debian, хранятся в `jigbox.toml`; не дублируйте их в README, `.env`, Dockerfile или Compose.
 
 ## Поддерживаемые среды и требования
 
@@ -17,8 +17,8 @@
 Проверьте конфигурацию версий и соберите образ:
 
 ```bash
-./docker/docker-constructor.py validate
-./docker/docker-constructor.py build -y
+./docker/jigbox.py validate
+./docker/jigbox.py build -y
 ```
 
 Обычные текстовые сборки показывают нативный прогресс Docker/BuildKit по мере его появления. Для единственного машиночитаемого результата используйте `--output json`.
@@ -26,14 +26,14 @@
 Для сборки не нужны путь проекта, `.env` и доступность host gateway. Диагностика gateway нужна только для соединения запущенного контейнера с хостом. Для rootless Docker запускайте `doctor` отдельно, когда это соединение нужно проверить или исправить:
 
 ```bash
-./docker/docker-constructor.py doctor
-./docker/docker-constructor.py doctor --apply-rootless-override -y
+./docker/jigbox.py doctor
+./docker/jigbox.py doctor --apply-rootless-override -y
 ```
 
 Явное переопределение версии Python:
 
 ```bash
-./docker/docker-constructor.py build --override build.stages.toolchain.python.version=X.Y.Z
+./docker/jigbox.py build --override build.stages.toolchain.python.version=X.Y.Z
 ```
 
 Ограничения поддерживают только `==, >, >=, <, <=` и полные версии `X.Y.Z`. Шаблоны, неполные версии, OR и prerelease запрещены, если политика явно не разрешает их. Конфигурация версий фиксирует проверенные входы, кроме Debian, но репозитории Debian и метаданные BuildKit не гарантируют побайтово одинаковый OCI-образ.
@@ -42,7 +42,7 @@
 
 Обычные сборки и запуски не требуют соединения с хостом. Доступ к хосту **отключён по умолчанию**: не добавляйте `[runtime.host-access]` и не создавайте локальный компаньон, если не нужен собственный каталог кэша.
 
-Чтобы контейнер мог обращаться к сервису на хосте, включите одну из двух проверяемых политик в `docker-constructor.toml`:
+Чтобы контейнер мог обращаться к сервису на хосте, включите одну из двух проверяемых политик в `jigbox.toml`:
 
 ```toml
 [runtime.host-access]
@@ -58,22 +58,22 @@ mode = "docker-gateway" # или "external-address"
 Выберите этот режим, если gateway Docker — правильный маршрут к хосту. Один раз запустите doctor, чтобы диагностировать gateway и сохранить выбранный конкретный адрес:
 
 ```bash
-./docker/docker-constructor.py doctor
+./docker/jigbox.py doctor
 ```
 
-Doctor записывает `[host-access].address` в `docker-constructor.local.toml` рядом с `docker-constructor.toml`. Если адрес устарел после изменения сети, запустите doctor снова. При отсутствии адреса `run` завершится с инструкцией запустить doctor; обычный `run` никогда не опрашивает Docker и не меняет локальное состояние. Диагностику gateway, сохранение и исправление doctor выполняет только в режиме `docker-gateway`: для `external-address` и отключённого (`disabled`) доступа к хосту он не диагностирует, не перезаписывает, не сохраняет и не исправляет состояние.
+Doctor записывает `[host-access].address` в `jigbox.local.toml` рядом с `jigbox.toml`. Если адрес устарел после изменения сети, запустите doctor снова. При отсутствии адреса `run` завершится с инструкцией запустить doctor; обычный `run` никогда не опрашивает Docker и не меняет локальное состояние. Диагностику gateway, сохранение и исправление doctor выполняет только в режиме `docker-gateway`: для `external-address` и отключённого (`disabled`) доступа к хосту он не диагностирует, не перезаписывает, не сохраняет и не исправляет состояние.
 
 ### external-address: укажите адрес самостоятельно
 
 Выберите этот режим, когда сервис хоста доступен по известному IP-адресу интерфейса хоста. Пользователь должен самостоятельно указать этот IP в локальном компаньоне; doctor не обнаруживает, не заменяет, не сохраняет и не исправляет состояние external-address:
 
 ```toml
-# docker-constructor.toml
+# jigbox.toml
 [runtime.host-access]
 enabled = true
 mode = "external-address"
 
-# docker-constructor.local.toml
+# jigbox.local.toml
 [host-access]
 address = "192.0.2.10"
 ```
@@ -82,7 +82,7 @@ address = "192.0.2.10"
 
 ### Проект конструктора и локальный компаньон
 
-Каждая команда выбирает один проект конструктора: текущий рабочий каталог по умолчанию или `--project-directory DIR`. Его фиксированная структура содержит `docker-constructor.toml`, необязательный `docker-constructor.local.toml`, `Dockerfile`, необязательный `.env` и `.docker-local/` непосредственно в этом каталоге. Локальный компаньон содержит только машинно-зависимое состояние и не может переопределять проверяемую политику, зависимости или `cache.ttl`.
+Каждая команда выбирает один проект конструктора: текущий рабочий каталог по умолчанию или `--project-directory DIR`. Его фиксированная структура содержит `jigbox.toml`, необязательный `jigbox.local.toml`, `Dockerfile`, необязательный `.env` и `.docker-local/` непосредственно в этом каталоге. Локальный компаньон содержит только машинно-зависимое состояние и не может переопределять проверяемую политику, зависимости или `cache.ttl`.
 
 ### Необязательный прокси-порт и переменные окружения
 
@@ -93,24 +93,24 @@ address = "192.0.2.10"
 Храните переносимую политику кэша в проверяемом инвентаре, а машинно-зависимые пути — в локальном компаньоне:
 
 ```toml
-# docker-constructor.toml
+# jigbox.toml
 [cache]
 ttl = 3600
 
-# docker-constructor.local.toml
+# jigbox.local.toml
 [cache]
 dir = "/home/dev/.cache/pi-docker"
 ```
 
-`cache.ttl` относится к проверяемому `docker-constructor.toml`; `cache.dir` допускается только в `docker-constructor.local.toml`. `--no-cache` обходит HTTP-кэш для одной проверки обновлений, не изменяя проверяемый TTL.
+`cache.ttl` относится к проверяемому `jigbox.toml`; `cache.dir` допускается только в `jigbox.local.toml`. `--no-cache` обходит HTTP-кэш для одной проверки обновлений, не изменяя проверяемый TTL.
 
-Без `[cache].dir` постоянный корень — `${XDG_CACHE_HOME}/docker-constructor`, если `XDG_CACHE_HOME` непустой и абсолютный, иначе `~/.cache/docker-constructor`. HTTP-ответы находятся в `versioning/`; проверенные артефакты, locks и временное состояние — в `runtime-artifacts/blobs`, `runtime-artifacts/locks` и `runtime-artifacts/tmp`. Runtime-проекции и evidence по умолчанию хранятся во внешнем пространстве состояния проекта, ключом которого служит канонический путь выбранного проекта конструктора; неявный каталог `.docker-generated` не создаётся ни в проекте конструктора, ни в workspace.
+Без `[cache].dir` постоянный корень — `${XDG_CACHE_HOME}/jigbox`, если `XDG_CACHE_HOME` непустой и абсолютный, иначе `~/.cache/jigbox`. HTTP-ответы находятся в `versioning/`; проверенные артефакты, locks и временное состояние — в `runtime-artifacts/blobs`, `runtime-artifacts/locks` и `runtime-artifacts/tmp`. Runtime-проекции и evidence по умолчанию хранятся во внешнем пространстве состояния проекта, ключом которого служит канонический путь выбранного проекта конструктора; неявный каталог `.docker-generated` не создаётся ни в проекте конструктора, ни в workspace.
 
 Локальный `cache.dir` должен быть абсолютным выделенным корнем, принадлежащим конструктору. Нельзя выбирать `/`, домашний каталог, сам `XDG_CACHE_HOME` или его предка. Каталоги конструктора защищаются режимом `0700`, HTTP entries — `0600`, а проверенные blobs — `0444`; права существующих родителей, включая `XDG_CACHE_HOME`, не меняются. Если выбранный путь принадлежит другому пользователю или не может быть защищён, восстановите владельца либо удалите устаревшее поддерево конструктора и повторите команду. Доступ к хосту включать не требуется.
 
 ### Корпоративное доверие и прикладной прокси
 
-Корпоративные сетевые настройки являются локальными для машины: добавляйте `[corporate-trust]` и `[network.proxy]` только в выбранный локальный компаньон `docker-constructor.local.toml`, а сертификаты помещайте по фиксированному пути репозитория `.docker-local/corporate-ca-bundle.crt`. Пример:
+Корпоративные сетевые настройки являются локальными для машины: добавляйте `[corporate-trust]` и `[network.proxy]` только в выбранный локальный компаньон `jigbox.local.toml`, а сертификаты помещайте по фиксированному пути репозитория `.docker-local/corporate-ca-bundle.crt`. Пример:
 
 ```toml
 [corporate-trust]
@@ -146,7 +146,7 @@ URL прокси требует явные host и port и поддержива�
 Откройте интерактивный выбор workspace:
 
 ```bash
-./docker/docker-constructor.py run --tui
+./docker/jigbox.py run --tui
 ```
 
 Выбранный основной workspace становится рабочим каталогом контейнера и монтируется 1:1 по тому же абсолютному пути. Дополнительные workspace монтируются 1:1 с последовательной нумерацией `WORKSPACE_PATH_2`, `WORKSPACE_PATH_3`, … без ограничения количества. Хостовый `~/.pi` монтируется в `/home/dev/.pi`. Корень дерева TUI можно задать через `WORKSPACE_ROOT` в `.env` выбранного проекта конструктора или `--workspace-root`.
@@ -154,14 +154,14 @@ URL прокси требует явные host и port и поддержива�
 Прямой запуск с явными workspace:
 
 ```bash
-./docker/docker-constructor.py run --workspace /path/to/primary --extra-workspace /path/to/extra
+./docker/jigbox.py run --workspace /path/to/primary --extra-workspace /path/to/extra
 ```
 
 ### Runtime-артефакты расширений
 
 До запуска Docker команда `run` выбирает проверенные runtime-расширения на хосте и материализует каждый выбранный tarball в приватный content-addressed cache. При первом запуске с отсутствующим артефактом сеть может понадобиться только для загрузки проверенных артефактов. Последующие запуски повторно используют верифицированные cache hits и не требуют сети для артефактов расширений, поэтому могут работать offline.
 
-Контейнер не получает ни URL артефактов, ни каталог cache. Он получает только узкую runtime-проекцию и один read-only file mount для каждого выбранного верифицированного артефакта под `/run/pi-cli/runtime-artifacts`; невыбранное содержимое cache никогда не монтируется. Если cache miss не удаётся загрузить, проверить или опубликовать, `run` завершается до запуска Docker. Публичной команды prefetch нет: материализация cache выполняется при подготовке `run`.
+Контейнер не получает ни URL артефактов, ни каталог cache. Он получает только узкую runtime-проекцию и один read-only file mount для каждого выбранного верифицированного артефакта под `/run/jigbox/runtime-artifacts`; невыбранное содержимое cache никогда не монтируется. Если cache miss не удаётся загрузить, проверить или опубликовать, `run` завершается до запуска Docker. Публичной команды prefetch нет: материализация cache выполняется при подготовке `run`.
 
 ## 3. Обновление компонентов окружения
 
@@ -170,35 +170,35 @@ URL прокси требует явные host и port и поддержива�
 1. Проверьте только Pi и запросите предложение:
 
    ```bash
-   ./docker/docker-constructor.py check-updates --only build.stages.pi-tools.pi --suggest
+   ./docker/jigbox.py check-updates --only build.stages.pi-tools.pi --suggest
    ```
 
-2. `--suggest` работает в режиме **non-mutating**: он выводит полный блок для ручной замены, но никогда не редактирует файл автоматически и не предназначен для добавления в конец TOML. В каноническом `docker-constructor.toml` найдите заголовок `# --- pi-tools.pi ---` и замените весь блок до следующего заголовка `# --- ... ---`. Фрагмент сохраняет неизменённые source, update-policy, override, validation и артефакты всех настроенных платформ; проверьте их вместе со значениями кандидата. Заголовки служат только для навигации; используйте полный путь TOML-таблицы для поиска проверяемой записи.
+2. `--suggest` работает в режиме **non-mutating**: он выводит полный блок для ручной замены, но никогда не редактирует файл автоматически и не предназначен для добавления в конец TOML. В каноническом `jigbox.toml` найдите заголовок `# --- pi-tools.pi ---` и замените весь блок до следующего заголовка `# --- ... ---`. Фрагмент сохраняет неизменённые source, update-policy, override, validation и артефакты всех настроенных платформ; проверьте их вместе со значениями кандидата. Заголовки служат только для навигации; используйте полный путь TOML-таблицы для поиска проверяемой записи.
 3. Проверьте конфигурацию версий и diff:
 
    ```bash
-   ./docker/docker-constructor.py validate
-   git diff -- docker-constructor.toml
+   ./docker/jigbox.py validate
+   git diff -- jigbox.toml
    ```
 
 4. Пересоберите и проверьте runtime-образ:
 
    ```bash
-   ./docker/docker-constructor.py build
-   ./docker/docker-constructor.py verify
+   ./docker/jigbox.py build
+   ./docker/jigbox.py verify
    ```
 
 ### Жизненный цикл компонентов
 
 | Категория | Примеры | Место установки / владелец | Источник обновления |
 |---|---|---|---|
-| Base image | Базовый Node | OCI-слои образа | Docker registry в `docker-constructor.toml` |
+| Base image | Базовый Node | OCI-слои образа | Docker registry в `jigbox.toml` |
 | Toolchain | Rust, uv, Python, ty | Пути builder/образа | Rust channel, GitHub, uv, PyPI |
 | Node CLIs | Pi, OpenSpec | Глобальные инструменты образа | npm |
 | Prebuilt binaries | rtk, fd | Runtime-бинарники образа | GitHub releases и checksums |
 | Shell runtime | Oh My Zsh | Содержимое `/home/dev` в образе | Git revision |
 | Pi extensions | pi-read, usage, proxy, регистрация rtk | Хостовое состояние `/home/dev/.pi` | npm-метаданные `runtime.pi-extensions` |
-| Debian packages | Системные утилиты и библиотеки | Системные пути образа | APT; вне поиска обновлений `docker-constructor.toml` |
+| Debian packages | Системные утилиты и библиотеки | Системные пути образа | APT; вне поиска обновлений `jigbox.toml` |
 
 Для другого управляемого компонента найдите путь параметра в конфигурации, выполните `check-updates --only <path> --suggest` и замените полный предложенный блок, а не добавляйте отдельные поля. Проверьте сохранённые поля и артефакты всех настроенных платформ, затем запустите validate, просмотр diff, сборку и проверку. Для `runtime.pi-extensions` сборка обновляет итоговую конфигурацию версий образа, но не смонтированное состояние; обновите его в разделе «Обслуживание».
 
@@ -207,7 +207,7 @@ URL прокси требует явные host и port и поддержива�
 Чтобы проверить все управляемые компоненты, запустите команду без дополнительных опций:
 
 ```bash
-./docker/docker-constructor.py check-updates
+./docker/jigbox.py check-updates
 ```
 
 Стандартный текстовый отчёт предназначен для просмотра: `TARGET`, `PROVIDER`, `CURR -> NEXT`, `STATUS` и `PUBLISHED`. Он удаляет у цели только начальный префикс `build.stages.`, показывает дату публикации как `YYYY-MM-DD`, а пояснения provider выносит в раздел `Details:`. При интерактивном текстовом поиске stderr временно показывает `Checking updates [N/T] TARGET (PROVIDER)…`; в перенаправленном выводе progress-байтов нет.
@@ -236,7 +236,7 @@ URL прокси требует явные host и port и поддержива�
 ### Проверка образа
 
 ```bash
-./docker/docker-constructor.py verify
+./docker/jigbox.py verify
 ```
 
 ### Обновление смонтированных Pi extensions
@@ -244,7 +244,7 @@ URL прокси требует явные host и port и поддержива�
 После изменения `runtime.pi-extensions` запустите контейнер с примонтированным Pi home — точка входа автоматически выполнит идемпотентную установку через `docker.runtime_installer`:
 
 ```bash
-./docker/docker-constructor.py run --workspace /path/to/primary
+./docker/jigbox.py run --workspace /path/to/primary
 ```
 
 ### Исправление владельца и прав на хосте

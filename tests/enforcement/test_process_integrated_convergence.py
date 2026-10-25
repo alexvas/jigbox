@@ -370,7 +370,7 @@ def test_generated_architecture_and_runtime_packaging_boundary(sources):
     ]
     dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
     assert (
-        "COPY docker/filesystem/ /usr/local/lib/pi-cli/docker/filesystem/" in dockerfile
+        "COPY docker/filesystem/ /usr/local/lib/jigbox/docker/filesystem/" in dockerfile
     )
     assert "COPY docker/process.py" not in dockerfile
     assert "process" not in sources["docker/filesystem/__init__.py"]

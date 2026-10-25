@@ -3,7 +3,7 @@
 
 ``tests/test_ownership_cutover_phase5.py`` inventories every scenario and
 every atomic normative obligation of the removed requirement ``Store
-constructor-project machine-local state separately`` and maps each one to a
+Jigbox-project machine-local state separately`` and maps each one to a
 destination capability/requirement/scenario and one or more regression tests.
 
 This module supplies the focused regressions that the pre-existing suite did
@@ -90,7 +90,7 @@ class TestNoFollowInspectionOfExistingSelectedRoot(_CacheLayoutTestCase):
 
     def test_existing_selected_root_is_inspected_and_secured_in_place(self) -> None:
         os.chmod(self.xdg, 0o755)
-        value = self.xdg / "docker-constructor-custom"
+        value = self.xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
 
@@ -137,14 +137,14 @@ class TestReviewedStateIsolation(unittest.TestCase):
                 self.assertEqual(f"local.{table}", raised.exception.field)
 
     def test_local_companion_does_not_change_reviewed_projection(self) -> None:
-        canonical = (_REPO_ROOT / "docker-constructor.toml").read_text(encoding="utf-8")
+        canonical = (_REPO_ROOT / "jigbox.toml").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory(prefix="reviewed-isolation-") as tmp:
             root = Path(tmp)
-            inventory_path = root / "docker-constructor.toml"
+            inventory_path = root / "jigbox.toml"
             inventory_path.write_text(canonical, encoding="utf-8")
             baseline = inventory.load_inventory(inventory_path)
 
-            (root / "docker-constructor.local.toml").write_text(
+            (root / "jigbox.local.toml").write_text(
                 '[cache]\ndir = "/tmp/phase5-reviewed-isolation-cache"\n'
                 '[network.proxy]\nurl = "http://proxy.example.test:8080"\n',
                 encoding="utf-8",
@@ -163,7 +163,7 @@ class TestCorporateNetworkIndependence(unittest.TestCase):
     def _companion(self, content: str) -> Path:
         tmp = tempfile.TemporaryDirectory(prefix="moved-corp-")
         self.addCleanup(tmp.cleanup)
-        path = Path(tmp.name) / "docker-constructor.local.toml"
+        path = Path(tmp.name) / "jigbox.local.toml"
         path.write_text(content, encoding="utf-8")
         return path
 
@@ -209,15 +209,15 @@ class TestLocalCacheRootWithoutHostAccess(unittest.TestCase):
                 os.environ[key] = value
 
     def _project(self) -> tuple[Path, Path]:
-        inventory_path = self.root / "docker-constructor.toml"
+        inventory_path = self.root / "jigbox.toml"
         inventory_path.write_text(
-            (_REPO_ROOT / "docker-constructor.toml").read_text(encoding="utf-8")
+            (_REPO_ROOT / "jigbox.toml").read_text(encoding="utf-8")
             + "\n[runtime.host-access]\nenabled = false\n",
             encoding="utf-8",
         )
         (self.root / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
         configured = self.root / "dedicated-cache"
-        (self.root / "docker-constructor.local.toml").write_text(
+        (self.root / "jigbox.local.toml").write_text(
             f'[cache]\ndir = "{configured}"\n', encoding="utf-8"
         )
         return inventory_path, configured

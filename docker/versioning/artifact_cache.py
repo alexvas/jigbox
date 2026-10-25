@@ -71,7 +71,7 @@ class SelectedArtifact:
     """Minimal host-side materialization input for one selected artifact.
 
     The *url* and *integrity* come from the reviewed
-    ``docker-constructor.toml`` artifact catalog entry.  No package
+    ``jigbox.toml`` artifact catalog entry.  No package
     name, version, source metadata, update policy, or override config
     is carried — those belong in the effective runtime projection, not
     the cache layer.
@@ -146,7 +146,7 @@ class CacheBlobInspection:
 
 # ── deterministic cache-key derivation ─────────────────────────────────
 
-# The cache root is a module-level constant owned by the constructor,
+# The cache root is a module-level constant owned by Jigbox,
 # not exposed on RunRequest.  Every non-dry-run launch MUST materialize
 # selected artifacts under this root before publishing the projection
 # or invoking Docker.
@@ -885,7 +885,7 @@ class HttpStreamingTransport:
         self._timeout = timeout
 
     def fetch_chunks(self, url: str) -> Iterator[bytes]:
-        request = urllib.request.Request(url, headers={"User-Agent": "pi-cli/1"})
+        request = urllib.request.Request(url, headers={"User-Agent": "jigbox/1"})
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
                 while True:

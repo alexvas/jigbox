@@ -1,6 +1,6 @@
 """Owner-private assembler cache namespace, locks, and staging.
 
-The resolved constructor cache hosts an owner-private ``npm-environments``
+The resolved Jigbox cache hosts an owner-private ``npm-environments``
 subtree keyed by assembler identity.  Beneath each assembler namespace the
 npm download cache is kept opaque and disposable, identity-lock files are
 private ``0600`` regular files, and staging workspaces are created
@@ -247,7 +247,7 @@ def prepare_assembler_namespace(
 ) -> AssemblerNamespace:
     """Create (or secure) the owner-private assembler namespace.
 
-    *cache_root* is the already-resolved constructor cache root.  It is
+    *cache_root* is the already-resolved Jigbox cache root.  It is
     opened no-follow and must be a directory owned by the invoking user; it
     is never chmod-ed, and no ancestor is ever chmod-ed.  The
     ``npm-environments/assembler/<digest>`` subtree and its ``npm-cache``,

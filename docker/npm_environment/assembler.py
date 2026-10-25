@@ -61,7 +61,7 @@ NPM_RETRY_MIN_TIMEOUT_MS = 10_000
 NPM_RETRY_MAX_TIMEOUT_MS = 60_000
 
 #: Reviewed total assembly duration identity-bound in Phase 1 and enforced
-#: by the constructor-owned execution deadline in Phase 3.
+#: by the Jigbox-owned execution deadline in Phase 3.
 ASSEMBLY_TOTAL_TIMEOUT_SECONDS = 1_800
 
 #: Structured assembler-script exit codes.

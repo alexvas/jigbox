@@ -86,7 +86,7 @@ class TestDockerBackedHostAcceptance(unittest.TestCase):
             package = make_package()
             projection = resolve_build_projection(
                 load_inventory(
-                    Path(__file__).resolve().parents[1] / "docker-constructor.toml"
+                    Path(__file__).resolve().parents[1] / "jigbox.toml"
                 ).build,
                 {},
                 platform="linux-amd64",
@@ -136,12 +136,10 @@ class TestDockerBackedHostAcceptance(unittest.TestCase):
             repo = Path(temporary) / "repo"
             repo.mkdir()
             shutil.copyfile(
-                Path(__file__).resolve().parents[1] / "docker-constructor.toml",
-                repo / "docker-constructor.toml",
+                Path(__file__).resolve().parents[1] / "jigbox.toml",
+                repo / "jigbox.toml",
             )
-            (repo / "docker-constructor.local.toml").write_text(
-                f'[cache]\ndir = "{cache}"\n'
-            )
+            (repo / "jigbox.local.toml").write_text(f'[cache]\ndir = "{cache}"\n')
             artifact = repo / "artifact"
             artifact.write_bytes(b"phase6")
 
@@ -163,16 +161,14 @@ class TestDockerBackedHostAcceptance(unittest.TestCase):
             main = NoMainBuild()
             result = orchestrate_build(
                 BuildRequest(
-                    inventory_path=str(repo / "docker-constructor.toml"),
+                    inventory_path=str(repo / "jigbox.toml"),
                     context=str(repo),
                     confirmed=True,
                     runner=cast(BuildExecutor, main),
                     _materialize_artifacts=lambda *_args, **_kwargs: (artifact,) * 4,
                     _materialize_pi=stall_pi,
                     _named_context_supported=lambda: True,
-                    project_root=Path(str(repo / "docker-constructor.toml"))
-                    .resolve()
-                    .parent,
+                    project_root=Path(str(repo / "jigbox.toml")).resolve().parent,
                 )
             )
             self.assertEqual(result.exit_kind, ExitKind.OPERATIONAL)

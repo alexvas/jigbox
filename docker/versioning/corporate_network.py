@@ -1,7 +1,7 @@
 """Corporate-network ownership for machine-local trust and proxy state.
 
 This is the domain owner for the ``[corporate-trust]`` and ``[network.proxy]``
-tables in the host-only ``docker-constructor.local.toml`` companion. It owns
+tables in the host-only ``jigbox.local.toml`` companion. It owns
 their accepted fields, defaults, types, and semantic validation (the
 credential-free proxy URL shape) and returns the immutable
 :class:`~docker.versioning.model.LocalCorporateTrust` and
@@ -25,9 +25,9 @@ from .model import LocalCorporateTrust, LocalNetworkProxy
 #: this same validated/replaced bundle path.
 SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 
-#: Closed constructor-owned client CA environment mapping applied to every
+#: Closed Jigbox-owned client CA environment mapping applied to every
 #: networked Dockerfile build-stage command and every in-scope
-#: constructor-launched runtime container when corporate trust is enabled.  The
+#: Jigbox-launched runtime container when corporate trust is enabled.  The
 #: internal build-verification and gateway-probe diagnostic paths are excluded.
 #:
 #: The variable names and the destination value are fixed constants.  No local

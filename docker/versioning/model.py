@@ -610,7 +610,7 @@ class EffectiveRuntimeProjection:
     """Container-only effective runtime projection.
 
     This DTO is mounted read-only at
-    ``/run/pi-cli/docker-constructor.runtime.toml``.  It SHALL NOT
+    ``/run/jigbox/jigbox.runtime.toml``.  It SHALL NOT
     contain build entries, update providers, override policy,
     source metadata, or unselected artifacts.
     """
@@ -773,7 +773,7 @@ class BuildLocalInputs:
 
 @dataclass(frozen=True)
 class CacheConfig:
-    """Reviewed portable cache policy from docker-constructor.toml."""
+    """Reviewed portable cache policy from jigbox.toml."""
 
     ttl: int | None = None
     """Default TTL in seconds (positive integer)."""

@@ -34,7 +34,7 @@ from docker.transactions.errors import (
     TransactionError,
 )
 from docker.transactions.posix import PosixFileOps
-from docker.versioning.build_cache import ConstructorProjectBuildLock
+from docker.versioning.build_cache import JigboxProjectBuildLock
 from tests.transactions_test_support import InjectedOps
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -217,7 +217,7 @@ _ESCAPE_KINDS = frozenset(
 #: (or the equivalent alias form) is permitted, never a bare raw re-raise.
 _APPROVED_TYPED_WRAPPERS = frozenset({"TransactionError", "CapabilityError"})
 
-#: Approved wrappers whose constructor must receive the raw cause through an
+#: Approved wrappers whose Jigbox must receive the raw cause through an
 #: explicit ``cause=`` keyword (as opposed to embedding it in the message).
 _WRAPPERS_REQUIRING_CAUSE_KEYWORD = frozenset({"TransactionError"})
 
@@ -1141,9 +1141,7 @@ class AdapterTypedPreservationTests(unittest.TestCase):
         raw = OSError(errno.EIO, "injected replace")
         wrapper = TransactionError("replace", "cannot replace", cause=raw)
         with self.assertRaises(rendering.EffectiveInventoryOutputError) as ctx:
-            rendering._raise_effective_failure(
-                "docker-constructor.build.effective.toml", wrapper
-            )
+            rendering._raise_effective_failure("jigbox.build.effective.toml", wrapper)
         self.assertIs(ctx.exception.__cause__, wrapper)
         self.assertIs(wrapper.cause, raw)
 
@@ -1245,10 +1243,10 @@ class LockReleaseCleanupTests(unittest.TestCase):
         self.assertIs(CleanupFailures, TransactionCleanupFailures)
 
 
-class ConstructorProjectBuildLockExitPolicyTests(unittest.TestCase):
+class JigboxProjectBuildLockExitPolicyTests(unittest.TestCase):
     """Task 5A.5 — the lock's ``__exit__`` keeps typed release failures typed.
 
-    ``ConstructorProjectBuildLock.__exit__`` must treat only the expected typed
+    ``JigboxProjectBuildLock.__exit__`` must treat only the expected typed
     release failures (a shared ``LockError`` and a close-stage
     ``TransactionError``) as ordinary cleanup diagnostics.  Every other release
     defect stays authoritative over an in-flight body exception.
@@ -1256,18 +1254,18 @@ class ConstructorProjectBuildLockExitPolicyTests(unittest.TestCase):
 
     def _lock(
         self, capability: mock.Mock, directory: mock.Mock
-    ) -> ConstructorProjectBuildLock:
-        return ConstructorProjectBuildLock(
+    ) -> JigboxProjectBuildLock:
+        return JigboxProjectBuildLock(
             ops=mock.Mock(),
             capability=capability,
             generation_directory=directory,
-            constructor_project_root=Path("/project"),
+            jigbox_project_root=Path("/project"),
             cache_root=Path("/cache"),
             namespace=Path("/namespace"),
             project_state=mock.Mock(),
         )
 
-    def _exit_with_body_error(self, lock: ConstructorProjectBuildLock) -> BaseException:
+    def _exit_with_body_error(self, lock: JigboxProjectBuildLock) -> BaseException:
         with self.assertRaises(RuntimeError) as ctx:
             with lock:
                 raise RuntimeError("body failure")

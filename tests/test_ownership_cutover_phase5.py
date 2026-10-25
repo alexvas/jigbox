@@ -59,7 +59,7 @@ _TOML_ROOTS = ("tomllib", "tomli")
 
 # Production modules that legitimately parse NON-project TOML.  The first
 # entry is the shared project-document boundary and the only module permitted
-# to parse ``docker-constructor.toml`` or ``docker-constructor.local.toml``;
+# to parse ``jigbox.toml`` or ``jigbox.local.toml``;
 # every other entry parses a generated projection or an unrelated manifest
 # (Cargo).  Any module outside this allowlist that imports or calls into
 # ``tomllib``/``tomli`` is an independent project-document parser.
@@ -108,7 +108,7 @@ _AGGREGATE_OWNER_MODULES = (
 # Cache-storage primitives that must not act on the shared cache root outside
 # ``cache_storage.py``.  ``artifact_cache.py`` is deliberately excluded: its
 # ``cache_root`` is the project-scoped artifact containment root, an
-# independently owned policy, not the shared constructor cache root.
+# independently owned policy, not the shared Jigbox cache root.
 _CACHE_POLICY_PRIMITIVES = frozenset(
     {
         "normpath",
@@ -127,7 +127,7 @@ _CACHE_POLICY_SCOPE = (
     "docker/versioning/corporate_network.py",
     "docker/versioning/local_project_configuration.py",
     "docker/versioning/inventory.py",
-    "docker/constructor_cli.py",
+    "docker/jigbox_cli.py",
     "docker/launcher.py",
 )
 _CACHE_STORAGE_ALLOWED_IMPORTS = frozenset(
@@ -823,7 +823,7 @@ MOVED_CLAUSES: tuple[MovedClause, ...] = (
         regression_tests=(
             "tests.test_domain_consumer_migration_phase4."
             "TestCorporateNetworkIndependence.test_proxy_is_usable_without_host_access",
-            "tests.test_constructor_corporate_network_acceptance_red."
+            "tests.test_jigbox_corporate_network_acceptance_red."
             "TestHostAccessIndependenceAcceptanceRed."
             "test_external_proxy_without_host_access_plans_and_runs",
         ),
@@ -1176,7 +1176,7 @@ MOVED_OBLIGATIONS: tuple[MovedObligation, ...] = (
             "tests.test_moved_local_state_obligations_phase5."
             "TestCorporateNetworkIndependence."
             "test_corporate_trust_and_proxy_need_no_host_access_state",
-            "tests.test_constructor_corporate_network_acceptance_red."
+            "tests.test_jigbox_corporate_network_acceptance_red."
             "TestConfiguredBuildRunAcceptanceRed."
             "test_configured_build_dry_run_carries_corporate_args",
         ),
@@ -1189,7 +1189,7 @@ MOVED_OBLIGATIONS: tuple[MovedObligation, ...] = (
             "Corporate network configuration is independent from host access"
         ),
         regression_tests=(
-            "tests.test_constructor_corporate_network_acceptance_red."
+            "tests.test_jigbox_corporate_network_acceptance_red."
             "TestHostAccessIndependenceAcceptanceRed."
             "test_external_proxy_without_host_access_plans_and_runs",
             "tests.test_domain_consumer_migration_phase4."
@@ -1205,7 +1205,7 @@ MOVED_OBLIGATIONS: tuple[MovedObligation, ...] = (
             "Corporate network configuration is independent from host access"
         ),
         regression_tests=(
-            "tests.test_constructor_corporate_network_acceptance_red."
+            "tests.test_jigbox_corporate_network_acceptance_red."
             "TestHostAccessIndependenceAcceptanceRed."
             "test_external_proxy_without_host_access_plans_and_runs",
         ),
@@ -1630,7 +1630,7 @@ class TestMovedClauseInventory(unittest.TestCase):
             "Loading a dedicated local cache root without host access"
         )
         discouraged = (
-            "tests.test_constructor_host_access_acceptance."
+            "tests.test_jigbox_host_access_acceptance."
             "TestCustomInventoryWithCache.test_custom_inventory_with_local_cache"
         )
         self.assertNotIn(

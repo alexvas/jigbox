@@ -93,9 +93,9 @@ def _write_text(path, text, *, ops=None):
     _with_owned([(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)], write, ops=ops)
 
 
-MANAGED = "io.docker-constructor.managed"
-PID = "io.docker-constructor.controller-pid"
-OPERATION = "io.docker-constructor.operation-id"
+MANAGED = "io.jigbox.managed"
+PID = "io.jigbox.controller-pid"
+OPERATION = "io.jigbox.operation-id"
 
 
 def valid_id(value: str) -> bool:

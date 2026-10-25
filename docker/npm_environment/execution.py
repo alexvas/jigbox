@@ -960,7 +960,7 @@ def _streaming_kwargs(
     """Build the streaming call arguments the *runner* actually accepts.
 
     The real :class:`DockerRunExecutor.run_streaming` accepts the
-    constructor-owned deadline, container name, and launch callback; injected
+    Jigbox-owned deadline, container name, and launch callback; injected
     test executors that only implement the Phase 2 signature receive just
     ``secrets`` and ``sink`` so they remain usable without a deadline.
     Structured projection arguments are forwarded only when the runner
@@ -1018,7 +1018,7 @@ def assemble(
     redaction secrets, so the successful result and every raised or attached
     failure are free of the configured proxy endpoint and trust path.
 
-    *sink* is an optional constructor-owned prompt-returning diagnostic
+    *sink* is an optional Jigbox-owned prompt-returning diagnostic
     callback.  Executors that support streaming deliver redacted output to
     it before process exit; an absent *sink* produces no live output and
     only bounded diagnostics are retained.
@@ -1126,7 +1126,7 @@ def assemble(
             except _CONTROL_FLOW_EXCEPTIONS:
                 raise
             except AssemblyTimeoutError:
-                # Timeout classification is constructor-owned and distinct; the
+                # Timeout classification is Jigbox-owned and distinct; the
                 # outer boundary still force-removes the container and staging
                 # before the error propagates.
                 raise

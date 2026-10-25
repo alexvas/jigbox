@@ -22,14 +22,14 @@ single evidence root:
 
 Options:
   --project-directory DIR
-                         Constructor project containing docker-constructor.toml
+                         Jigbox project containing jigbox.toml
                          (default: process working directory)
   --output-dir DIR       Evidence root (default: selected project's external project-state evidence root)
   --workspace DIR        Workspace to mount (default: process working directory)
-  --image IMAGE          Runtime image/tag (default: pi-cli-pi:latest)
+  --image IMAGE          Runtime image/tag (default: jigbox:latest)
   --duration SECONDS     Per-launch inspection window (default: 30)
   --build                Build the image once before launch scenarios
-  --fresh-cache          Remove the active constructor runtime cache before scenario 01
+  --fresh-cache          Remove the active Jigbox runtime cache before scenario 01
   --offline-wrapper PATH Executable that applies offline policy, then execs its arguments
   --override KEY=VALUE   Reviewed runtime override for scenario 03 (repeatable)
   --recover-corrupt-cache
@@ -39,7 +39,7 @@ Options:
 The coordinator never changes the reviewed inventory. --recover-corrupt-cache
 only changes one selected blob under the active `runtime-artifacts/blobs`
 cache and requires network access for the following recovery launch. Default
-evidence is stored in the selected constructor project's external project-state
+evidence is stored in the selected Jigbox project's external project-state
 namespace. The offline wrapper must be an executable
 that receives the evidence collector command and its arguments, for example:
 
@@ -55,7 +55,7 @@ project_directory="$(pwd -P)"
 inventory=""
 output_dir=""
 workspace="$(pwd -P)"
-image="pi-cli-pi:latest"
+image="jigbox:latest"
 duration=30
 collect_build=false
 fresh_cache=false
@@ -131,13 +131,13 @@ if [[ -n "$offline_wrapper" && ! -x "$offline_wrapper" ]]; then
 fi
 
 if [[ ! -d "$project_directory" ]]; then
-  printf 'Constructor project directory does not exist: %s\n' "$project_directory" >&2
+  printf 'Jigbox project directory does not exist: %s\n' "$project_directory" >&2
   exit 2
 fi
 project_directory="$(cd "$project_directory" && pwd -P)"
-inventory="$project_directory/docker-constructor.toml"
+inventory="$project_directory/jigbox.toml"
 if [[ ! -f "$inventory" ]]; then
-  printf 'Constructor project inventory does not exist: %s\n' "$inventory" >&2
+  printf 'Jigbox project inventory does not exist: %s\n' "$inventory" >&2
   exit 2
 fi
 if [[ ! -d "$workspace" ]]; then
@@ -148,7 +148,7 @@ workspace="$(cd "$workspace" && pwd -P)"
 if [[ -z "$output_dir" ]]; then
   output_dir="$(
     cd "$repo_root"
-    CONSTRUCTOR_INVENTORY="$inventory" CONSTRUCTOR_PROJECT_DIRECTORY="$project_directory" python3 - <<'PY'
+    JIGBOX_INVENTORY="$inventory" JIGBOX_PROJECT_DIRECTORY="$project_directory" python3 - <<'PY'
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -156,7 +156,7 @@ from docker.versioning.cache_storage import prepare_default_root, prepare_local_
 from docker.versioning.local_project_configuration import load_optional_local_project_configuration as load_local_config_for_inventory
 from docker.versioning.project_state import resolve_project_state
 
-inventory = Path(os.environ["CONSTRUCTOR_INVENTORY"])
+inventory = Path(os.environ["JIGBOX_INVENTORY"])
 local = load_local_config_for_inventory(inventory)
 configured = local.cache.dir if local is not None else None
 home = Path(os.path.expanduser("~"))
@@ -166,7 +166,7 @@ cache_root = (
     else prepare_default_root(os.environ.get("XDG_CACHE_HOME"), home=home)
 )
 state = resolve_project_state(
-    Path(os.environ["CONSTRUCTOR_PROJECT_DIRECTORY"]), cache_root=cache_root, create=True,
+    Path(os.environ["JIGBOX_PROJECT_DIRECTORY"]), cache_root=cache_root, create=True,
 )
 timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 print(state.evidence_root / f"runtime-artifacts-acceptance-{timestamp}")
@@ -200,27 +200,27 @@ run_scenario() {
 if [[ "$collect_build" == true ]]; then
   build_dir="$output_dir/00-build"
   mkdir -p "$build_dir"
-  printf '%q ' "$repo_root/docker/docker-constructor.py" --project-directory "$project_directory" build --tag "$image" --yes --progress plain \
-    >"$build_dir/constructor-command.txt"
-  printf '\n' >>"$build_dir/constructor-command.txt"
+  printf '%q ' "$repo_root/docker/jigbox.py" --project-directory "$project_directory" build --tag "$image" --yes --progress plain \
+    >"$build_dir/jigbox-command.txt"
+  printf '\n' >>"$build_dir/jigbox-command.txt"
   (
     cd "$repo_root"
-    "$repo_root/docker/docker-constructor.py" --project-directory "$project_directory" build \
+    "$repo_root/docker/jigbox.py" --project-directory "$project_directory" build \
       --tag "$image" --yes --progress plain
-  ) >"$build_dir/constructor.stdout.log" 2>"$build_dir/constructor.stderr.log"
-  printf '%s\n' "$?" >"$build_dir/constructor-exit-status.txt"
+  ) >"$build_dir/jigbox.stdout.log" 2>"$build_dir/jigbox.stderr.log"
+  printf '%s\n' "$?" >"$build_dir/jigbox-exit-status.txt"
 fi
 
 cache_root="$(
   cd "$repo_root"
-  CONSTRUCTOR_INVENTORY="$inventory" python3 - <<'PY'
+  JIGBOX_INVENTORY="$inventory" python3 - <<'PY'
 import os
 from pathlib import Path
 from docker.versioning.cache_storage import (
     prepare_default_root, prepare_local_root, runtime_artifacts_child,
 )
 from docker.versioning.local_project_configuration import load_optional_local_project_configuration as load_local_config_for_inventory
-inventory = Path(os.environ["CONSTRUCTOR_INVENTORY"])
+inventory = Path(os.environ["JIGBOX_INVENTORY"])
 local = load_local_config_for_inventory(inventory)
 configured = local.cache.dir if local is not None else None
 root = (
@@ -267,7 +267,7 @@ else
 fi
 
 if [[ "$recover_corrupt_cache" == true ]]; then
-  blob="$(awk '$2 == "->" && $3 ~ /^\/run\/pi-cli\/runtime-artifacts\// {print $1; exit}' \
+  blob="$(awk '$2 == "->" && $3 ~ /^\/run\/jigbox\/runtime-artifacts\// {print $1; exit}' \
     "$output_dir/01-first-materialization/container-mounts.txt")"
   if [[ -z "$blob" || ! -f "$blob" ]]; then
     printf '%s\n' 'No selected artifact mount source is available to corrupt.' >&2

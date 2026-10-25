@@ -1,12 +1,12 @@
 """Protected Runtime Extension Installer (Stage 10).
 
 Reads the mounted effective runtime projection
-(``/run/pi-cli/docker-constructor.runtime.toml``), verifies artifact
+(``/run/jigbox/jigbox.runtime.toml``), verifies artifact
 integrity, and installs Pi extensions idempotently into the mounted
 Pi home directory.
 
 This module SHALL NOT read:
-  - ``docker-constructor.toml`` (reviewed inventory)
+  - ``jigbox.toml`` (reviewed inventory)
   - effective build projection
   - update providers
   - override policy
@@ -36,7 +36,7 @@ from docker.filesystem.operations import PosixDescriptorOps
 # Single fixed root for content-addressed artifact blobs materialized on
 # the host.  The installer SHALL NOT accept any other root — no env var,
 # no constructor argument, no projection field.
-_MOUNTED_ARTIFACT_ROOT: str = "/run/pi-cli/runtime-artifacts"
+_MOUNTED_ARTIFACT_ROOT: str = "/run/jigbox/runtime-artifacts"
 
 
 def _mounted_artifact_path(artifact_id: str) -> str:
@@ -1258,7 +1258,7 @@ def exit_code_for(result: InstallResult | InstallError | Exception) -> int:
 # CLI entry point
 # ═══════════════════════════════════════════════════════════════════════
 
-_FIXED_PROJECTION = "/run/pi-cli/docker-constructor.runtime.toml"
+_FIXED_PROJECTION = "/run/jigbox/jigbox.runtime.toml"
 _FIXED_PI_HOME = "/home/dev/.pi"
 
 

@@ -8,13 +8,13 @@ Behavioral lane
     progress, effective-state, and visual behaviour use the committed,
     reviewed fixtures under ``tests/fixtures/`` via the helpers in this
     module.  Those fixtures are deliberately *not* the repository's
-    ``docker-constructor.toml``: a routine dependency bump or the removal
+    ``jigbox.toml``: a routine dependency bump or the removal
     of an optional extension must never invalidate behavioural
     expectations.
 
 Live-contract lane
     A small number of explicit tests read the repository's real
-    ``docker-constructor.toml`` and assert only structural / cross-field
+    ``jigbox.toml`` and assert only structural / cross-field
     invariants (successful load, selected-artifact agreement, Pi source
     contract, declared-owner visual headers, propagation to effective
     state).  They never pin dependency versions or optional-extension
@@ -241,7 +241,7 @@ def with_empty_pi_extensions(text: str) -> str:
 def write_stable_inventory(
     directory: str | Path,
     *,
-    name: str = "docker-constructor.toml",
+    name: str = "jigbox.toml",
 ) -> Path:
     """Write a fresh copy of the stable fixture into *directory*.
 
@@ -258,14 +258,14 @@ def write_stable_inventory(
 def write_stable_project(
     directory: str | Path,
     *,
-    inventory_name: str = "docker-constructor.toml",
+    inventory_name: str = "jigbox.toml",
     dockerfile: bool = True,
 ) -> Path:
-    """Create a temporary constructor-project document tree.
+    """Create a temporary Jigbox-project document tree.
 
     Returns the inventory path.  When *dockerfile* is true a minimal
     ``Dockerfile`` companion is written beside the inventory, matching the
-    documented constructor-project layout.
+    documented Jigbox-project layout.
     """
     path = write_stable_inventory(directory, name=inventory_name)
     if dockerfile:

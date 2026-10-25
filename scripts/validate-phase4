@@ -9,15 +9,15 @@ set -euo pipefail
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
 readonly VALIDATION_MODULES=(
-  tests.test_constructor_build_snapshot
-  tests.test_constructor_phase4_named_context
-  tests.test_constructor_build_vector
+  tests.test_jigbox_build_snapshot
+  tests.test_jigbox_phase4_named_context
+  tests.test_jigbox_build_vector
   tests.test_dockerfile_contracts
-  tests.test_constructor_display
-  tests.test_constructor_build_materialization
-  tests.test_constructor_build_orchestration
-  tests.test_constructor_build_cache_permissions
-  tests.test_constructor_inventory_build
+  tests.test_jigbox_display
+  tests.test_jigbox_build_materialization
+  tests.test_jigbox_build_orchestration
+  tests.test_jigbox_build_cache_permissions
+  tests.test_jigbox_inventory_build
 )
 
 # Preconditions. The validator never creates, deletes, or modifies host user
@@ -37,10 +37,10 @@ if ! sudo -v; then
   exit 2
 fi
 
-# Keep implicit constructor state on the same filesystem as Python's temporary
+# Keep implicit Jigbox state on the same filesystem as Python's temporary
 # directories. This makes the hard-link test deterministic and avoids touching
-# the invoking user's real constructor cache.
-VALIDATION_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/constructor-phase4.XXXXXX")"
+# the invoking user's real Jigbox cache.
+VALIDATION_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jigbox-phase4.XXXXXX")"
 readonly VALIDATION_ROOT
 cleanup() {
   rm -rf -- "${VALIDATION_ROOT}"

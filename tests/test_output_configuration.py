@@ -276,13 +276,13 @@ class TestOutputOwner(unittest.TestCase):
                 self.assertNotIn("unrelated", str(raised.exception))
 
     def test_reviewed_inventory_rejects_output_settings(self) -> None:
-        source = Path("docker-constructor.toml").read_text()
+        source = Path("jigbox.toml").read_text()
         for key, value in (
             ("host_heartbeat", '"lines"'),
             ("network_url_display", '"host-path"'),
         ):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / "docker-constructor.toml"
+                path = Path(directory) / "jigbox.toml"
                 path.write_text(f"{source}\n[output]\n{key} = {value}\n")
                 with self.assertRaises(ConfigurationDocumentError) as raised:
                     load_inventory(path)
@@ -292,19 +292,17 @@ class TestOutputOwner(unittest.TestCase):
         import io
         import os
 
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         # CLI: neither would-be flag belongs to the reviewed surface.
         for flag in ("--host-heartbeat", "--show-network-hosts"):
             with self.subTest(flag=flag), contextlib.redirect_stderr(io.StringIO()):
-                self.assertNotEqual(0, constructor_cli.main([flag, "off"]))
+                self.assertNotEqual(0, jigbox_cli.main([flag, "off"]))
 
         # Environment: both names are ignored by the companion loader.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            root.joinpath("docker-constructor.toml").write_text(
-                Path("docker-constructor.toml").read_text()
-            )
+            root.joinpath("jigbox.toml").write_text(Path("jigbox.toml").read_text())
             root.joinpath(LOCAL_COMPANION_BASENAME).write_text(
                 '[cache]\ndir = "/var/tmp/cache"\n'
             )
@@ -312,7 +310,7 @@ class TestOutputOwner(unittest.TestCase):
                 os.environ,
                 {"HOST_HEARTBEAT": "off", "SHOW_NETWORK_HOSTS": "true"},
             ):
-                _, local = load_project_configuration(root / "docker-constructor.toml")
+                _, local = load_project_configuration(root / "jigbox.toml")
         self.assertEqual(LocalOutputPolicy(), local.output)
 
 
@@ -321,9 +319,7 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
-        root.joinpath("docker-constructor.toml").write_text(
-            Path("docker-constructor.toml").read_text()
-        )
+        root.joinpath("jigbox.toml").write_text(Path("jigbox.toml").read_text())
         root.joinpath("Dockerfile").write_text("FROM scratch\n")
         root.joinpath(LOCAL_COMPANION_BASENAME).write_text(output)
         return root
@@ -331,7 +327,7 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
     def test_tty_text_build_constructs_renderer_from_the_single_resolved_policy(
         self,
     ) -> None:
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         project = self._project(
             '[output]\nhost_heartbeat = "lines"\nnetwork_url_display = "host-path"\n'
@@ -348,7 +344,7 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
 
         with (
             mock.patch.object(
-                constructor_cli,
+                jigbox_cli,
                 "_HostEventRenderer",
                 side_effect=lambda *, output_policy: (
                     rendered.append(output_policy) or object()
@@ -369,7 +365,7 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
                 side_effect=original_read_bytes,
             ) as read_bytes,
         ):
-            exit_code = constructor_cli.main(
+            exit_code = jigbox_cli.main(
                 ["--project-directory", str(project), "build", "--yes"],
                 stderr_isatty=lambda: True,
             )
@@ -414,7 +410,7 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
         self.assertEqual(1, len(companion_reads))
 
     def test_non_live_modes_skip_the_renderer_but_still_plan_the_build(self) -> None:
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         for output, isatty, extra in (
             ("text", False, []),
@@ -424,15 +420,13 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
             with self.subTest(output=output, isatty=isatty, extra=extra):
                 project = self._project('[output]\nhost_heartbeat = "off"\n')
                 with (
-                    mock.patch.object(
-                        constructor_cli, "_HostEventRenderer"
-                    ) as renderer,
+                    mock.patch.object(jigbox_cli, "_HostEventRenderer") as renderer,
                     mock.patch(
                         "docker.versioning.build_orchestration.orchestrate_build",
                         return_value=BuildResult(exit_kind=ExitKind.SUCCESS),
                     ) as orchestrate,
                 ):
-                    exit_code = constructor_cli.main(
+                    exit_code = jigbox_cli.main(
                         [
                             "--project-directory",
                             str(project),
@@ -458,7 +452,7 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
     def test_malformed_output_config_is_reported_in_every_mode_without_planning(
         self,
     ) -> None:
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         malformed = '[output]\nhost_heartbeat = "invalid"\n'
         for output, isatty, extra in (
@@ -470,14 +464,12 @@ class TestFacadeOutputPolicyDispatch(unittest.TestCase):
             with self.subTest(output=output, isatty=isatty, extra=extra):
                 project = self._project(malformed)
                 with (
-                    mock.patch.object(
-                        constructor_cli, "_HostEventRenderer"
-                    ) as renderer,
+                    mock.patch.object(jigbox_cli, "_HostEventRenderer") as renderer,
                     mock.patch(
                         "docker.versioning.build_orchestration.orchestrate_build"
                     ) as orchestrate,
                 ):
-                    exit_code = constructor_cli.main(
+                    exit_code = jigbox_cli.main(
                         [
                             "--project-directory",
                             str(project),
@@ -498,7 +490,7 @@ class TestOutputPolicyConfinement(unittest.TestCase):
     def test_facade_renderer_accepts_immutable_output_policy_without_domain_request_leakage(
         self,
     ) -> None:
-        from docker.constructor_cli import _HostEventRenderer
+        from docker.jigbox_cli import _HostEventRenderer
 
         policy = LocalOutputPolicy("off", NetworkUrlDisplay.HOST_PATH)
         renderer = _HostEventRenderer(output_policy=policy)
@@ -581,8 +573,8 @@ class _IntegrationProject:
         directory = tempfile.TemporaryDirectory()
         case.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.inventory_path = self.root / "docker-constructor.toml"
-        self.inventory_path.write_text(Path("docker-constructor.toml").read_text())
+        self.inventory_path = self.root / "jigbox.toml"
+        self.inventory_path.write_text(Path("jigbox.toml").read_text())
         self.dockerfile = self.root / "Dockerfile"
         self.dockerfile.write_text("FROM scratch\n")
         self.cache_dir = self.root / "cache"
@@ -679,7 +671,7 @@ class _BuildDispatch:
         def record_materialize(
             projection,
             *,
-            constructor_project_root,
+            jigbox_project_root,
             cache_root,
             project_state,
             transport,
@@ -688,7 +680,7 @@ class _BuildDispatch:
             self.materialize_requests.append(
                 {
                     "projection": projection,
-                    "constructor_project_root": constructor_project_root,
+                    "jigbox_project_root": jigbox_project_root,
                     "cache_root": cache_root,
                     "project_state": project_state,
                     "transport": transport,
@@ -697,7 +689,7 @@ class _BuildDispatch:
             )
             return publish_digest_valid_artifacts(
                 projection,
-                constructor_project_root=constructor_project_root,
+                jigbox_project_root=jigbox_project_root,
                 cache_root=cache_root,
                 project_state=project_state,
             )
@@ -854,11 +846,11 @@ class _RunDispatch:
         request = RunRequest(
             inventory_path=str(project.inventory_path),
             project_root=str(project.root),
-            image="pi-cli-pi:latest",
+            image="jigbox:latest",
             selection=WorkspaceSelection(workspace=str(project.root)),
             pi_home_host=str(project.root / "pi-home"),
             dry_run=True,
-            _constructor_cache_root=str(project.cache_dir),
+            _jigbox_cache_root=str(project.cache_dir),
         )
         with (
             mock.patch.object(
@@ -890,7 +882,7 @@ class _VerifyDispatch:
     def run(self) -> int:
         from types import SimpleNamespace
 
-        from docker import constructor_cli
+        from docker import jigbox_cli
         from docker.versioning import runtime_verification, verification
 
         project = self.project
@@ -916,7 +908,7 @@ class _VerifyDispatch:
             ),
         ]
         if self._network_transform is not None:
-            real_resolve = constructor_cli._resolve_verify_corporate_network
+            real_resolve = jigbox_cli._resolve_verify_corporate_network
 
             def record_network(*args, **kwargs):
                 resolved = real_resolve(*args, **kwargs)
@@ -924,7 +916,7 @@ class _VerifyDispatch:
 
             patches.append(
                 mock.patch.object(
-                    constructor_cli,
+                    jigbox_cli,
                     "_resolve_verify_corporate_network",
                     side_effect=record_network,
                 )
@@ -933,7 +925,7 @@ class _VerifyDispatch:
         with contextlib.ExitStack() as stack:
             for patcher in patches:
                 stack.enter_context(patcher)
-            self.exit_code = constructor_cli.main(
+            self.exit_code = jigbox_cli.main(
                 [
                     "--project-directory",
                     str(project.root),

@@ -239,7 +239,7 @@ class TestIgnoredValuesAreInert(unittest.TestCase):
 
     def test_no_custom_transitive_engine_diagnostic(self):
         # A syntax-valid transitive range the reviewed Node does not satisfy
-        # is accepted with no Constructor compatibility diagnostic.
+        # is accepted with no Jigbox compatibility diagnostic.
         packages = {
             "": {"name": "root", "version": "1.0.0", "dependencies": {"a": "1.0.0"}},
             "node_modules/a": _node("a", "1.0.0", dependencies={"b": "^1.0.0"}),

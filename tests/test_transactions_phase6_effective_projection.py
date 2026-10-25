@@ -39,8 +39,8 @@ from docker.versioning.rendering import (
 from tests.transactions_test_support import InjectedOps, temporary_entries
 
 _REPO = Path(__file__).resolve().parents[1]
-_INVENTORY = _REPO / "docker-constructor.toml"
-_DESTINATION = "docker-constructor.build.effective.toml"
+_INVENTORY = _REPO / "jigbox.toml"
+_DESTINATION = "jigbox.build.effective.toml"
 
 
 class _DualFaultOps(InjectedOps):
@@ -215,7 +215,7 @@ class _ProjectionCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
-        self.root = self.base / "constructor"
+        self.root = self.base / "jigbox"
         self.root.mkdir()
         self.cache = self.base / "cache"
         self.cache.mkdir(mode=0o700)

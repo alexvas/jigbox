@@ -348,7 +348,7 @@ def resolve_project_state(
     """Resolve project state through retained no-follow directory descriptors."""
     project = Path(project_root).resolve(strict=True)
     if not project.is_dir():
-        raise ProjectStateError(f"constructor project is not a directory: {project}")
+        raise ProjectStateError(f"Jigbox project is not a directory: {project}")
     identity = _project_identity(project)
     root = (
         Path(cache_root)
@@ -375,7 +375,7 @@ def resolve_project_state(
     except FileNotFoundError:
         if not create:
             return result
-        raise ProjectStateError(f"missing constructor cache root {root}") from None
+        raise ProjectStateError(f"missing Jigbox cache root {root}") from None
     owners = [_adopt(root_fd, label=f"cache root {root}")]
     root_owner = owners[-1]
     primary: BaseException | None = None
@@ -455,7 +455,7 @@ def resolve_project_state(
 def validate_project_state(state: ProjectState) -> ValidatedProjectState:
     """Re-derive and re-verify a supplied ``ProjectState``.
 
-    The constructor-project path is canonicalized, its complete SHA-256
+    The Jigbox-project path is canonicalized, its complete SHA-256
     identity and safe-basename namespace name are recomputed, and every
     ``ProjectState`` field — project path, identity, cache root, namespace,
     and each direct namespace child — must match the recomputed values.
@@ -471,7 +471,7 @@ def validate_project_state(state: ProjectState) -> ValidatedProjectState:
     """
     project = Path(state.project_path).resolve(strict=True)
     if not project.is_dir():
-        raise ProjectStateError(f"constructor project is not a directory: {project}")
+        raise ProjectStateError(f"Jigbox project is not a directory: {project}")
     if state.project_path != project:
         raise ProjectStateError(
             f"project state path {state.project_path!r} is not canonical ({project!r})"
@@ -538,7 +538,7 @@ def validate_project_state(state: ProjectState) -> ValidatedProjectState:
         # ``finally`` then attach as secondary diagnostics instead of replacing
         # the domain error merely because the primary was never set.
         if root_owner is None:
-            primary = ProjectStateError(f"missing constructor cache root {cache_root}")
+            primary = ProjectStateError(f"missing Jigbox cache root {cache_root}")
         elif projects_owner is None:
             primary = ProjectStateError(
                 f"missing project state {cache_root / 'projects'}"

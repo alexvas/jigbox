@@ -4,7 +4,7 @@
 
 A committed, reviewed, **test-owned** inventory document used by the
 behavioural test lane. It is intentionally *not* a copy of the
-repository's `docker-constructor.toml`.
+repository's `jigbox.toml`.
 
 Why it exists: behavioural tests must not change when dependencies are
 bumped or optional Pi extensions are installed or removed. The fixture
@@ -33,7 +33,7 @@ must not be derived from the same selector/renderer under test.
 ### Live-contract lane
 
 A small, explicit set of tests reads the repository's real
-`docker-constructor.toml`. Those tests assert only structural and
+`jigbox.toml`. Those tests assert only structural and
 cross-field invariants — successful load, selected-artifact/platform
 agreement, Pi source contract, propagation to effective state, and
 declared-owner visual headers. They must **not** pin dependency versions

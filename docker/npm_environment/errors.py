@@ -75,7 +75,7 @@ class LockedNpmError(Exception):
 
 
 class AssemblyTimeoutError(LockedNpmError):
-    """Structured timeout failure from the constructor-owned total deadline.
+    """Structured timeout failure from the Jigbox-owned total deadline.
 
     Raised by the streaming executor when the reviewed total assembly
     duration expires; ``reason`` is the stable ``"assembly_timeout"``

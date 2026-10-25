@@ -298,7 +298,7 @@ class OwnedStreamSurfaceTests(unittest.TestCase):
             {"stream", "label", "released", "close"},
         )
 
-    def test_constructor_signature_is_exact(self) -> None:
+    def test_jigbox_signature_is_exact(self) -> None:
         expected = [
             ("self", _POK, _EMPTY),
             ("stream", _POK, _EMPTY),

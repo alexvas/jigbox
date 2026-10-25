@@ -23,7 +23,7 @@ Before writing a descriptor-owning branch, answer every question below.
 1. **What did I acquire?**
    - A raw integer descriptor (`os.open`, `os.dup`, `os.pipe`,
      `tempfile.mkstemp`, or a factory returning an fd) → adopt it
-     **immediately** into `OwnedDescriptor` with constructor inputs prepared
+     **immediately** into `OwnedDescriptor` with Jigbox inputs prepared
      before the acquisition.
    - Subprocess coordination → use `docker.process.OwnedProcess.launch`.
      It prepares one internal `OwnedStream` per captured pipe before launch;
@@ -134,7 +134,7 @@ stream, or directory capability. They execute against the supported API through
 
 ### Write through a Python wrapper without transferring the fd
 
-Prepare constructor inputs before `os.open`, then adopt its result immediately.
+Prepare Jigbox inputs before `os.open`, then adopt its result immediately.
 The inner file object provides buffering, not descriptor-release authority:
 `closefd=False` leaves that authority with the outer OwnedDescriptor. Nesting
 ensures buffering is flushed before the descriptor is released, including when

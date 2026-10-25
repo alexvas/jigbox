@@ -5,7 +5,7 @@ full diagnosis with injected boundaries, and import-boundary checks.
 All tests use **in-memory fakes** for filesystem, service control, and
 process execution — no real disk, no Docker, no systemd.
 
-See ``tests/test_constructor_networking.py`` for the RED‑phase 7.1
+See ``tests/test_jigbox_networking.py`` for the RED‑phase 7.1
 diagnosis tests (detection, candidates, probes, DTOs).
 """
 

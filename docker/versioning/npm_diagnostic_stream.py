@@ -38,7 +38,7 @@ stdout/stderr collector to the shared safe diagnostic projector:
 Nothing here renders, coalesces diagnostics, schedules a timer, or owns a
 presentation worker.  ``classify_npm_diagnostic`` is a conservative,
 message-wording classifier used only to select a closed diagnostic priority;
-it never derives a Constructor lifecycle state.
+it never derives a Jigbox lifecycle state.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def classify_npm_diagnostic(text: str) -> HostDiagnosticClassification:
     """Conservatively map one URL-free npm line to a closed classification.
 
     Classification selects presentation priority only.  It never derives a
-    Constructor lifecycle state, and unknown lines fall through to ``STATUS``
+    Jigbox lifecycle state, and unknown lines fall through to ``STATUS``
     rather than being treated as trusted or as a failure reason.  Timeout and
     retry wording take precedence over the generic ``npm error`` prefix so a
     timed-out network line is not collapsed into a plain error.

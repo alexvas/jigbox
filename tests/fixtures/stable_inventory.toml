@@ -1,5 +1,5 @@
-# docker-constructor.toml — Reviewed source of default versions, revisions, URLs,
-# digests, platform artifacts, and update metadata for the pi-cli Docker image.
+# jigbox.toml — Reviewed source of default versions, revisions, URLs,
+# digests, platform artifacts, and update metadata for the Jigbox Docker image.
 #
 # Stages mirror Dockerfile build-graph nodes.
 # Every versioned entry requires [source] and [update] metadata.
@@ -12,8 +12,8 @@ schema = 1
 # Default TTL in seconds (reviewed policy; no command-line override)
 # ttl = 3600
 #
-# The cache directory is configured in docker-constructor.local.toml,
-# not here.  See docker-constructor.local.example.toml for the schema.
+# The cache directory is configured in jigbox.local.toml,
+# not here.  See jigbox.local.example.toml for the schema.
 
 # ---------------------------------------------------------------------------
 # Base image

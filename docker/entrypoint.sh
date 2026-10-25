@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fix WORKSPACE_PATH_* host-directory mounts, then drop to user dev (container starts as root).
-# docker-constructor.py defines WORKSPACE_PATH_* as host bind mounts; mountpoint guards image paths.
+# jigbox.py defines WORKSPACE_PATH_* as host bind mounts; mountpoint guards image paths.
 set -euo pipefail
 
 CHOWN_WORK_ON_START="${CHOWN_WORK_ON_START:-1}"
@@ -96,10 +96,10 @@ if [ "$(id -u)" = "0" ]; then
   # Runs whenever the runtime projection is mounted.  Ownership repair is
   # intentionally limited to WORKSPACE_PATH_* mounts above; Pi home and other
   # non-workspace mounts are never traversed by the entrypoint.
-  RUNTIME_PROJECTION="/run/pi-cli/docker-constructor.runtime.toml"
+  RUNTIME_PROJECTION="/run/jigbox/jigbox.runtime.toml"
   if [ -f "${RUNTIME_PROJECTION}" ]; then
     echo "==> Installing Pi extensions from runtime projection"
-    if ! gosu dev:dev env PYTHONPATH=/usr/local/lib/pi-cli python3 -m docker.runtime_installer install; then
+    if ! gosu dev:dev env PYTHONPATH=/usr/local/lib/jigbox python3 -m docker.runtime_installer install; then
       echo "ERROR: Extension installation failed — aborting startup" >&2
       exit 1
     fi

@@ -170,7 +170,7 @@ class BuildMaterializationCleanupTests(unittest.TestCase):
                 with self.assertRaises(MaterializationError) as ctx:
                     materialize_artifact(
                         self._selected(),
-                        constructor_project_root=td,
+                        jigbox_project_root=td,
                         cache_root=cache,
                         transport=_Transport((b"payload",)),
                     )
@@ -196,7 +196,7 @@ class BuildMaterializationCleanupTests(unittest.TestCase):
                 with self.assertRaises(MaterializationError) as ctx:
                     materialize_artifact(
                         self._selected(),
-                        constructor_project_root=td,
+                        jigbox_project_root=td,
                         cache_root=cache,
                         transport=_Transport((b"wrong payload",)),
                     )
@@ -252,7 +252,7 @@ class SnapshotConstructionCleanupTests(unittest.TestCase):
                     create_artifact_snapshot(
                         (x[0] for x in pairs),
                         (x[1] for x in pairs),
-                        constructor_project_root=root,
+                        jigbox_project_root=root,
                     )
             self.assertIn("traversal failed", str(ctx.exception))
             self.assertIn(cleanup_failure, _secondary_of(ctx.exception))
@@ -276,7 +276,7 @@ class SnapshotConstructionCleanupTests(unittest.TestCase):
                     create_artifact_snapshot(
                         (x[0] for x in pairs),
                         (x[1] for x in pairs),
-                        constructor_project_root=root,
+                        jigbox_project_root=root,
                     )
             self.assertEqual(_secondary_of(ctx.exception), [cleanup_failure])
 
@@ -362,7 +362,7 @@ class SnapshotDescriptorCloseTests(unittest.TestCase):
                     create_artifact_snapshot(
                         (x[0] for x in pairs),
                         (x[1] for x in pairs),
-                        constructor_project_root=root,
+                        jigbox_project_root=root,
                     )
             self.assertIn("traversal failed", str(ctx.exception))
             secondary = _secondary_of(ctx.exception)
@@ -392,7 +392,7 @@ class SnapshotDescriptorCloseTests(unittest.TestCase):
                     create_artifact_snapshot(
                         (x[0] for x in pairs),
                         (x[1] for x in pairs),
-                        constructor_project_root=root,
+                        jigbox_project_root=root,
                     )
             self.assertIn("destination validation failed", str(ctx.exception))
             secondary = _secondary_of(ctx.exception)
@@ -409,7 +409,7 @@ class SnapshotStagingOpenCleanupTests(unittest.TestCase):
         return create_artifact_snapshot(
             (x[0] for x in pairs),
             (x[1] for x in pairs),
-            constructor_project_root=root,
+            jigbox_project_root=root,
         )
 
     def test_open_failure_with_ordinary_cleanup_failure_keeps_domain_error(
@@ -487,7 +487,7 @@ class SnapshotCleanupPrecedenceTests(unittest.TestCase):
         return create_artifact_snapshot(
             (x[0] for x in pairs),
             (x[1] for x in pairs),
-            constructor_project_root=root,
+            jigbox_project_root=root,
         )
 
     def test_programmer_defect_during_construction_cleanup_is_authoritative(

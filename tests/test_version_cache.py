@@ -84,7 +84,7 @@ class TestCachingHttpTransport(unittest.TestCase):
 
     def test_omitted_disk_cache_is_memory_only(self):
         """A finite TTL with an omitted ``disk_cache`` must not create or
-        read any legacy or constructor cache directory — caching is
+        read any legacy or Jigbox cache directory — caching is
         memory-only until an explicit prepared disk cache is supplied."""
         with tempfile.TemporaryDirectory() as tmp:
             old_xdg = os.environ.get("XDG_CACHE_HOME")
@@ -105,7 +105,7 @@ class TestCachingHttpTransport(unittest.TestCase):
                     1,
                 )
                 self.assertFalse((xdg / "pi-cli" / "versioning").exists())
-                self.assertFalse((xdg / "docker-constructor").exists())
+                self.assertFalse((xdg / "jigbox").exists())
                 self.assertFalse((home / ".cache").exists())
             finally:
                 if old_xdg is None:

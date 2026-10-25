@@ -29,7 +29,7 @@ from docker.versioning.artifact_cache import (
     materialize_selected_artifacts,
 )
 from docker.versioning.digest_identity import DigestIdentity
-from tests.test_constructor_materialization import (
+from tests.test_jigbox_materialization import (
     _FakeFilesystem,
     _FakeLockFactory,
     _FakeTempDir,

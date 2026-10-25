@@ -119,7 +119,7 @@ class NativeFileStructureTests(unittest.TestCase):
 
     def test_runtime_image_copies_private_helper(self):
         self.assertIn(
-            "COPY docker/_owned_file.py /usr/local/lib/pi-cli/docker/_owned_file.py",
+            "COPY docker/_owned_file.py /usr/local/lib/jigbox/docker/_owned_file.py",
             (REPO / "Dockerfile").read_text(),
         )
 

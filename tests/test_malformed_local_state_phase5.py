@@ -38,7 +38,7 @@ from docker.versioning.local_project_configuration import (
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_CANONICAL = (_REPO_ROOT / "docker-constructor.toml").read_text(encoding="utf-8")
+_CANONICAL = (_REPO_ROOT / "jigbox.toml").read_text(encoding="utf-8")
 
 # The rejected secret in the proxy branch: it must never reach any diagnostic.
 _PROXY_SECRET = "rejected-proxy-secret-9c3f"
@@ -113,10 +113,10 @@ class _MalformedStateHarness(unittest.TestCase):
         self.root = Path(tmp.name)
         self.checkout = self.root / "checkout"
         self.checkout.mkdir()
-        self.inventory = self.checkout / "docker-constructor.toml"
+        self.inventory = self.checkout / "jigbox.toml"
         self.inventory.write_text(_CANONICAL, encoding="utf-8")
         (self.checkout / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
-        self.companion = self.checkout / "docker-constructor.local.toml"
+        self.companion = self.checkout / "jigbox.local.toml"
         self.home = self.root / "home"
         self.home.mkdir()
         self.xdg = self.root / "xdg"

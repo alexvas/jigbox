@@ -9,7 +9,7 @@ Checks
 +--------------------------+-----------------------------------------------------------+
 | Key                      | What is verified                                          |
 +==========================+===========================================================+
-| ``projection.identity``  | The mount at ``/run/pi-cli/docker-constructor.runtime.toml``   |
+| ``projection.identity``  | The mount at ``/run/jigbox/jigbox.runtime.toml``   |
 |                          | is identical to the host file at ``runtime_projection_path``   |
 |                          | (hash computed from the host file, never caller-supplied).     |
 +--------------------------+-----------------------------------------------------------+
@@ -59,7 +59,7 @@ Checks
 |                          | ``/etc/ssl/certs/ca-certificates.crt``.  A missing or     |
 |                          | mismatched variable is reported on its own check while    |
 |                          | the mount result is retained.  When disabled, no          |
-|                          | constructor-defined client CA expectation is emitted, so  |
+|                          | Jigbox-defined client CA expectation is emitted, so  |
 |                          | inherited image values are neither required nor reported  |
 |                          | as enabled policy.                                        |
 +--------------------------+-----------------------------------------------------------+
@@ -70,8 +70,8 @@ Checks
 |                          | When disabled, every defined variable is checked to be   |
 |                          | unset.                                                   |
 +--------------------------+-----------------------------------------------------------+
-| ``forbidden.paths``      | ``/run/pi-cli/docker-constructor.toml`` (reviewed inventory)    |
-|                          | and ``/run/pi-cli/docker-constructor.build.effective.toml``     |
+| ``forbidden.paths``      | ``/run/jigbox/jigbox.toml`` (reviewed inventory)    |
+|                          | and ``/run/jigbox/jigbox.build.effective.toml``     |
 |                          | (effective build projection) are NOT present inside the         |
 |                          | container.  ``/.dockerenv`` is NOT checked — it normally        |
 |                          | exists inside Docker containers.                                |
@@ -158,7 +158,7 @@ class RuntimeCheck:
     """Human-readable description or failure reason."""
     command: tuple[str, ...] | None = None
     """The exact command vector that produced the primary diagnostic
-    output (e.g. ``("sha256sum", "/run/pi-cli/...")``).  When the
+    output (e.g. ``("sha256sum", "/run/jigbox/...")``).  When the
     check involves a single ``_exec()`` call this matches the full
     ``docker exec`` argv; when the check runs multiple commands it
     holds the deciding command's argv.  ``None`` for checks that did
@@ -210,7 +210,7 @@ class VerifyRuntimeRequest:
     """Injected process boundary for ``docker exec ...`` invocations."""
     host_access: HostAccessPolicy | None = None
     """Reviewed host-access policy.  When ``None``, host access is
-    disabled and the verifier checks that no constructor-set
+    disabled and the verifier checks that no Jigbox-set
     host-access variables are present in the container.
     When enabled, the verifier checks that ``host.docker.internal``
     resolves to the expected address and that ``HOST_ACCESS_ADDRESS``
@@ -294,7 +294,7 @@ def verify_runtime(request: VerifyRuntimeRequest) -> RuntimeVerificationResult:
         )
 
     # ── projection.identity ──────────────────────────────────────────
-    r = _exec(("sha256sum", "/run/pi-cli/docker-constructor.runtime.toml"))
+    r = _exec(("sha256sum", "/run/jigbox/jigbox.runtime.toml"))
     if r.return_code != 0:
         _add(
             "projection.identity",
@@ -322,7 +322,7 @@ def verify_runtime(request: VerifyRuntimeRequest) -> RuntimeVerificationResult:
             )
 
     # ── projection.readonly ──────────────────────────────────────────
-    r = _exec(("grep", "docker-constructor.runtime.toml", "/proc/mounts"))
+    r = _exec(("grep", "jigbox.runtime.toml", "/proc/mounts"))
     if r.return_code != 0:
         _add(
             "projection.readonly",
@@ -339,9 +339,7 @@ def verify_runtime(request: VerifyRuntimeRequest) -> RuntimeVerificationResult:
             if len(tokens) >= 4:
                 opts = tokens[3].split(",")  # e.g. ro,nosuid,nodev,relatime
                 if "ro" in opts:
-                    rw = _exec(
-                        ("test", "-w", "/run/pi-cli/docker-constructor.runtime.toml")
-                    )
+                    rw = _exec(("test", "-w", "/run/jigbox/jigbox.runtime.toml"))
                     if rw.return_code != 0:
                         _add(
                             "projection.readonly",
@@ -671,7 +669,7 @@ def verify_runtime(request: VerifyRuntimeRequest) -> RuntimeVerificationResult:
     # must carry the closed five-variable client CA mapping.  Each
     # variable is reported on its own check so a single missing or
     # mismatched name is diagnosed independently of the mount result.
-    # Disabled trust intentionally emits no constructor-defined client CA
+    # Disabled trust intentionally emits no Jigbox-defined client CA
     # expectations: values inherited from the base image are preserved
     # and are not reported as enabled policy.  Verification inspects only
     # these fixed in-container names and the fixed system path; it never
@@ -775,8 +773,8 @@ def verify_runtime(request: VerifyRuntimeRequest) -> RuntimeVerificationResult:
 
     # ── forbidden.paths ──────────────────────────────────────────────
     forbidden = (
-        "/run/pi-cli/docker-constructor.toml",
-        "/run/pi-cli/docker-constructor.build.effective.toml",
+        "/run/jigbox/jigbox.toml",
+        "/run/jigbox/jigbox.build.effective.toml",
     )
     for fp in forbidden:
         r = _exec(("test", "-f", fp))

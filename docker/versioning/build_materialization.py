@@ -19,7 +19,7 @@ from docker.filesystem.operations import DescriptorOps, PosixDescriptorOps
 from docker.transactions.cleanup import CleanupFailures
 from docker.versioning.activity_monitor import HostActivityMonitor
 from docker.versioning.build_cache import (
-    ConstructorProjectBuildLock,
+    JigboxProjectBuildLock,
     build_blob_path,
     mark_uncommitted_blob,
     prepare_build_cache,
@@ -174,11 +174,11 @@ def _remove_owned_entry(name: str) -> None:
 def materialize_artifact(
     selected: SelectedBuildArtifact,
     *,
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     transport: StreamingTransport,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
-    lock: ConstructorProjectBuildLock | None = None,
+    lock: JigboxProjectBuildLock | None = None,
     progress: Callable[[int], object] | None = None,
     on_cache_hit: Callable[[], None] | None = None,
 ) -> Path:
@@ -189,7 +189,7 @@ def materialize_artifact(
     cache hit. ``on_cache_hit`` reports verified reuse without adding a request.
     """
     paths = prepare_build_cache(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     destination = build_blob_path(paths.blobs_root, selected.identity)
     if _verify_hit(destination, selected.identity):
@@ -269,7 +269,7 @@ def materialize_artifact(
             try:
                 mark_uncommitted_blob(
                     selected.identity,
-                    constructor_project_root,
+                    jigbox_project_root,
                     lock=lock,
                     cache_root=cache_root,
                     project_state=project_state,
@@ -316,11 +316,11 @@ def materialize_artifact(
 def materialize_build_artifacts(
     projection: EffectiveBuildProjection,
     *,
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     transport: StreamingTransport,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
-    lock: ConstructorProjectBuildLock | None = None,
+    lock: JigboxProjectBuildLock | None = None,
     event_sink: HostEventSink | None = None,
     monitor_factory: Callable[[str], HostActivityMonitor] | None = None,
     failure_secrets: Sequence[str] = (),
@@ -376,7 +376,7 @@ def materialize_build_artifacts(
             results.append(
                 materialize_artifact(
                     selected,
-                    constructor_project_root=constructor_project_root,
+                    jigbox_project_root=jigbox_project_root,
                     transport=transport,
                     cache_root=cache_root,
                     project_state=project_state,

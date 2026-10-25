@@ -7,7 +7,7 @@
 #   1. Creates PATH-based stubs for all external commands
 #   2. Shadows bash builtins (exec, command) with logging functions
 #   3. Copies a scenario-specific projection file (if any) into the
-#      fixed /run/pi-cli path the real entrypoint reads
+#      fixed /run/jigbox path the real entrypoint reads
 #   4. Sources the real entrypoint.sh — its top-level guard executes
 #   5. Dumps a parseable trace to stdout
 #
@@ -163,7 +163,7 @@ set +e
 (
   source <(
     sed \
-      -e 's|RUNTIME_PROJECTION="/run/pi-cli/docker-constructor.runtime.toml"|RUNTIME_PROJECTION="'"$_PROJ_FIXED"'"|' \
+      -e 's|RUNTIME_PROJECTION="/run/jigbox/jigbox.runtime.toml"|RUNTIME_PROJECTION="'"$_PROJ_FIXED"'"|' \
       -e 's|/home/dev/.pi|'"$_HOME_SUBST"'|g' \
       "$ENTRYPOINT_REAL"
   ) /bin/true

@@ -7,13 +7,13 @@ import importlib
 import pytest
 
 SNAPSHOT = (
-    "tests/test_constructor_build_snapshot.py::TestArtifactSnapshot::"
+    "tests/test_jigbox_build_snapshot.py::TestArtifactSnapshot::"
     "test_foreign_owner_hard_link_is_rejected_without_adoption"
 )
 REGISTRY = (
     "tests/test_bound_pi_assembly_execution_phase6_registry.py::"
     "TestDockerBackedRegistryAcceptance::"
-    "test_constructor_cold_and_warm_build_preserve_progress_and_final_image"
+    "test_jigbox_cold_and_warm_build_preserve_progress_and_final_image"
 )
 
 

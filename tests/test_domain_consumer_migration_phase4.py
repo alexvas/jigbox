@@ -1,7 +1,7 @@
 """Phase 4 domain-consumer migration coverage.
 
 Every command transaction must route both fixed project TOML documents
-(``docker-constructor.toml`` and ``docker-constructor.local.toml``) through the
+(``jigbox.toml`` and ``jigbox.local.toml``) through the
 Phase 1 configuration-document boundary exactly once and share one Phase 2
 aggregate local result.  Each domain consumer must receive only its owning
 slice of that result (host-access, cache, corporate trust/proxy), and the
@@ -28,7 +28,7 @@ from docker.versioning.configuration_document_validation import DocumentRole
 from docker.versioning.dispatch_types import ExitKind
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CANONICAL_TOML = (REPO_ROOT / "docker-constructor.toml").read_text(encoding="utf-8")
+CANONICAL_TOML = (REPO_ROOT / "jigbox.toml").read_text(encoding="utf-8")
 
 MALFORMED_LOCAL = "not valid toml [[["
 VALID_LOCAL = '[cache]\ndir = "/tmp/phase4-migration-cache"\n'
@@ -57,22 +57,20 @@ class _Phase4Harness(unittest.TestCase):
         policy: str = "",
         dockerfile: bool = False,
     ) -> Path:
-        inventory = self.root / "docker-constructor.toml"
+        inventory = self.root / "jigbox.toml"
         inventory.write_text(
             CANONICAL_TOML + (("\n" + policy) if policy else ""),
             encoding="utf-8",
         )
         if local is not None:
-            (self.root / "docker-constructor.local.toml").write_text(
-                local, encoding="utf-8"
-            )
+            (self.root / "jigbox.local.toml").write_text(local, encoding="utf-8")
         if dockerfile:
             (self.root / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
         return inventory
 
     @property
     def inventory(self) -> Path:
-        return self.root / "docker-constructor.toml"
+        return self.root / "jigbox.toml"
 
     # ── per-command transaction runners ──────────────────────────────
 
@@ -141,7 +139,7 @@ class _Phase4Harness(unittest.TestCase):
             inventory_path=str(self.inventory),
             repo_root=str(self.root),
             project_root=str(self.root),
-            image="pi-cli-pi:latest",
+            image="jigbox:latest",
             selection=WorkspaceSelection(workspace="/work/project"),
             pi_home_host=str(self.root / "pi-home"),
             dry_run=True,
@@ -157,7 +155,7 @@ class _Phase4Harness(unittest.TestCase):
         return orchestrate_doctor(DoctorRequest(inventory_path=self.inventory))
 
     def _run_verify(self) -> tuple[int, str, str]:
-        from docker.constructor_cli import main
+        from docker.jigbox_cli import main
         from docker.launcher import ProcessResult
 
         class _Runner:
@@ -337,21 +335,21 @@ class TestLocalSourceConfinement(_Phase4Harness):
 
         shown = self._run_show()
         serialized = json.dumps(shown.data, default=str)
-        self.assertNotIn("docker-constructor.local.toml", serialized)
+        self.assertNotIn("jigbox.local.toml", serialized)
         self.assertNotIn("phase4-confine-cache", serialized)
 
         plan = self._run_build()
         self.assertEqual(plan.exit_kind, ExitKind.SUCCESS, plan.message)
         build_vector = plan.display_string or ""
-        self.assertNotIn("docker-constructor.local.toml", build_vector)
+        self.assertNotIn("jigbox.local.toml", build_vector)
 
         run = self._run_run()
         self.assertNotEqual(run.exit_kind, ExitKind.CONFIG, run.message)
         run_vector = " ".join(run.run_args)
         # The companion file/path/aggregate must never be exposed, while
         # cache-root mount paths are authorized derived values.
-        self.assertNotIn("docker-constructor.local.toml", run_vector)
-        self.assertNotIn(str(self.root / "docker-constructor.local.toml"), run_vector)
+        self.assertNotIn("jigbox.local.toml", run_vector)
+        self.assertNotIn(str(self.root / "jigbox.local.toml"), run_vector)
 
     def test_effective_projections_exclude_local_aggregate(self) -> None:
         from docker.versioning.readonly_service import dispatch
@@ -366,7 +364,7 @@ class TestLocalSourceConfinement(_Phase4Harness):
         result = dispatch(self.inventory, "show", command_args={"effective": True})
         serialized = json.dumps(result.data, default=str)
         self.assertNotIn("phase4-effective-confine", serialized)
-        self.assertNotIn("docker-constructor.local.toml", serialized)
+        self.assertNotIn("jigbox.local.toml", serialized)
 
 
 if __name__ == "__main__":

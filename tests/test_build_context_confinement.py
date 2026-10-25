@@ -3,8 +3,8 @@
 Docker transmits everything under the selected build context unless an
 applicable ``.dockerignore`` excludes it.  These tests drive the production
 ``execute_build`` boundary end to end (with injected fakes) and prove, for
-external and explicit contexts, that the host-only ``docker-constructor.toml``
-and ``docker-constructor.local.toml`` cannot enter Docker's context.
+external and explicit contexts, that the host-only ``jigbox.toml``
+and ``jigbox.local.toml`` cannot enter Docker's context.
 """
 
 from __future__ import annotations
@@ -41,10 +41,10 @@ from tests.build_test_support import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-_REVIEWED_INVENTORY_BYTES = (REPO_ROOT / "docker-constructor.toml").read_bytes()
+_REVIEWED_INVENTORY_BYTES = (REPO_ROOT / "jigbox.toml").read_bytes()
 _DOCKERFILE_BYTES = b"FROM scratch\n"
-_REVIEWED_NAME = "docker-constructor.toml"
-_LOCAL_NAME = "docker-constructor.local.toml"
+_REVIEWED_NAME = "jigbox.toml"
+_LOCAL_NAME = "jigbox.local.toml"
 
 
 def _fixture_snapshot(*_args, **_kwargs):
@@ -283,11 +283,9 @@ class TestNestedAndOutsideContexts(_ConfinementHarness):
         )
         self.assertEqual(ExitKind.SUCCESS, result.exit_kind, result.message)
         argv = runner.calls[0]
-        self.assertIn("project/docker-constructor.toml", observed["rules"])
-        self.assertIn("project/docker-constructor.local.toml", observed["rules"])
-        self.assertTrue(
-            _docker_ignored(observed["rules"], "project/docker-constructor.local.toml")
-        )
+        self.assertIn("project/jigbox.toml", observed["rules"])
+        self.assertIn("project/jigbox.local.toml", observed["rules"])
+        self.assertTrue(_docker_ignored(observed["rules"], "project/jigbox.local.toml"))
         self._assert_context_is_last(argv, str(self.base))
 
     def test_inventory_outside_build_context_skips_confinement(self) -> None:
@@ -1032,15 +1030,15 @@ class TestUnitPlanning(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="confinement-unit-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        (self.root / "docker-constructor.toml").write_text("")
-        (self.root / "docker-constructor.local.toml").write_text("")
+        (self.root / "jigbox.toml").write_text("")
+        (self.root / "jigbox.local.toml").write_text("")
         (self.root / "Dockerfile").write_text("FROM scratch\n")
 
     def test_inactive_when_no_document_is_contained(self) -> None:
         elsewhere = self.root / "elsewhere"
         elsewhere.mkdir()
         plan = plan_build_context_confinement(
-            inventory_path=self.root / "docker-constructor.toml",
+            inventory_path=self.root / "jigbox.toml",
             context=str(elsewhere),
             dockerfile=None,
         )
@@ -1049,19 +1047,19 @@ class TestUnitPlanning(unittest.TestCase):
 
     def test_forced_rules_follow_seed_rules(self) -> None:
         plan = plan_build_context_confinement(
-            inventory_path=self.root / "docker-constructor.toml",
+            inventory_path=self.root / "jigbox.toml",
             context=str(self.root),
             dockerfile=None,
         )
         rules = confinement_ignore_rules(plan)
         self.assertEqual(
-            ("docker-constructor.toml", "docker-constructor.local.toml"),
+            ("jigbox.toml", "jigbox.local.toml"),
             rules[-2:],
         )
 
     def test_inactive_materialization_is_rejected(self) -> None:
         plan = plan_build_context_confinement(
-            inventory_path=self.root / "docker-constructor.toml",
+            inventory_path=self.root / "jigbox.toml",
             context=str(self.root / "elsewhere"),
             dockerfile=None,
         )
@@ -1088,8 +1086,8 @@ class TestUnitPlanning(unittest.TestCase):
 
         self.assertTrue(plan.active)
         expected = (
-            "project/docker-constructor.toml",
-            "project/docker-constructor.local.toml",
+            "project/jigbox.toml",
+            "project/jigbox.local.toml",
         )
         self.assertEqual(
             ("project/docs/verification", *expected), plan.relative_documents

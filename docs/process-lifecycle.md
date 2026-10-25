@@ -56,12 +56,15 @@ from docker.process import OwnedProcess, ProcessStream, StreamOutcome
 received = bytearray()
 endings = {}
 
+
 def chunk(stream, data):
     if stream is ProcessStream.STDOUT:
         received.extend(data)
 
+
 def end(stream, outcome):
     endings[stream] = outcome
+
 
 with OwnedProcess.launch([sys.executable, "-c", "print('hello')"]) as owner:
     result = owner.stream(chunk, on_stream_end=end)
@@ -131,8 +134,10 @@ provides the same result contract:
 ```python
 from docker.process import FailureKind, FailurePhase, OwnedProcess
 
+
 def unavailable(*args, **kwargs):
     raise OSError("process service unavailable")
+
 
 with OwnedProcess.launch(["worker"], factory=unavailable) as owner:
     result = owner.capture()
@@ -185,8 +190,10 @@ from docker.process import OwnedProcess
 
 control = KeyboardInterrupt("caller interruption")
 
+
 def interrupt(stream, data):
     raise control
+
 
 with OwnedProcess.launch([sys.executable, "-c", "print('ready')"]) as owner:
     try:
@@ -196,7 +203,7 @@ with OwnedProcess.launch([sys.executable, "-c", "print('ready')"]) as owner:
     else:
         raise AssertionError("interruption was not propagated")
 
-assert owner.wait_cleanup(.1).complete
+assert owner.wait_cleanup(0.1).complete
 ```
 
 Domains retain their own bounded sanitized capture for CLI/host reporting;

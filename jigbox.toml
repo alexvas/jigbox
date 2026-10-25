@@ -1,0 +1,236 @@
+# jigbox.toml — Reviewed source of default versions, revisions, URLs,
+# digests, platform artifacts, and update metadata for the Jigbox Docker image.
+#
+# Stages mirror Dockerfile build-graph nodes.
+# Every versioned entry requires [source] and [update] metadata.
+# Platform artifacts bundle URL + SHA-256 so a version cannot be reviewed
+# independently from its bytes.
+
+schema = 1
+
+[cache]
+# Default TTL in seconds (reviewed policy; no command-line override)
+# ttl = 3600
+#
+# The cache directory is configured in jigbox.local.toml,
+# not here.  See jigbox.local.example.toml for the schema.
+
+# ---------------------------------------------------------------------------
+# Base image
+# ---------------------------------------------------------------------------
+
+# --- base.node ---
+[build.stages.base.node]
+tag = "24.18.0-trixie-slim"
+# Reviewed exact tool versions bundled with the digest-pinned image.  These
+# are never inferred from the image tag.
+node_version = "24.18.0"
+npm_version = "11.16.0"
+# Digest of node:24.18.0-trixie-slim resolved from Docker Hub manifest.
+digest = "sha256:ae91dcc111a68c9d2d81ff2a17bda61be126426176fde6fe7d08ab13b7f50573"
+
+[build.stages.base.node.source]
+type = "docker-registry"
+registry = "docker.io"
+repository = "library/node"
+
+[build.stages.base.node.update]
+provider = "docker-registry"
+stable_only = true
+track = "tag-digest"
+
+# ---------------------------------------------------------------------------
+# Toolchain (builder-only, not copied into runtime)
+# ---------------------------------------------------------------------------
+
+# --- toolchain.rust ---
+[build.stages.toolchain.rust]
+components = ["rustfmt", "clippy"]
+profile = "minimal"
+version = "1.99.0"
+
+[build.stages.toolchain.rust.rustup.artifacts.linux-amd64]
+sha256 = "4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10"
+url = "https://static.rust-lang.org/rustup/archive/1.29.0/x86_64-unknown-linux-gnu/rustup-init"
+
+[build.stages.toolchain.rust.rustup.source]
+checksum_url = "https://static.rust-lang.org/rustup/archive/1.29.0/x86_64-unknown-linux-gnu/rustup-init.sha256"
+type = "static-url"
+
+[build.stages.toolchain.rust.rustup.update]
+provider = "static-url"
+stable_only = true
+
+[build.stages.toolchain.rust.source]
+manifest = "https://static.rust-lang.org/dist/channel-rust-1.99.0.toml"
+type = "rust-channel"
+
+[build.stages.toolchain.rust.update]
+channel = "stable"
+provider = "rust-channel"
+stable_only = true
+
+# --- toolchain.uv ---
+[build.stages.toolchain.uv]
+version = "0.12.24"
+
+[build.stages.toolchain.uv.artifacts.linux-amd64]
+sha256 = "b4dfaef47d491a7296981f8374a4595f55dbf84e8937c8ecd2983574d8bb3da6"
+url = "https://github.com/astral-sh/uv/releases/download/0.12.24/uv-x86_64-unknown-linux-gnu.tar.gz"
+
+[build.stages.toolchain.uv.source]
+repository = "astral-sh/uv"
+tag = "0.12.24"
+type = "github-release"
+
+[build.stages.toolchain.uv.update]
+provider = "github-release"
+required_platforms = ["linux-amd64"]
+stable_only = true
+
+# --- toolchain.python ---
+[build.stages.toolchain.python]
+version = "3.14.7"
+
+[build.stages.toolchain.python.override]
+allow_prerelease = false
+constraint = ">=3.14.6"
+scheme = "numeric"
+
+[build.stages.toolchain.python.source]
+implementation = "cpython"
+type = "uv-python"
+
+[build.stages.toolchain.python.update]
+implementation = "cpython"
+provider = "uv-python"
+stable_only = true
+
+# ty is installed via `uv tool install` in setup-python.sh
+# --- toolchain.ty ---
+[build.stages.toolchain.ty]
+version = "0.0.85"
+
+[build.stages.toolchain.ty.source]
+package = "ty"
+type = "pypi"
+
+[build.stages.toolchain.ty.update]
+provider = "pypi"
+stable_only = true
+
+# ---------------------------------------------------------------------------
+# Prebuilt Rust tools — independent stages from base
+# ---------------------------------------------------------------------------
+
+# --- rtk-prebuilt.rtk ---
+[build.stages.rtk-prebuilt.rtk]
+version = "v0.51.0"
+
+[build.stages.rtk-prebuilt.rtk.artifacts.linux-amd64]
+sha256 = "be09163f633bb393d891fcf9eded32ed60a90b326c7b7df8e456e8666c81436e"
+url = "https://github.com/rtk-ai/rtk/releases/download/v0.51.0/rtk_amd64.deb"
+
+[build.stages.rtk-prebuilt.rtk.source]
+repository = "rtk-ai/rtk"
+tag = "v0.51.0"
+type = "github-release"
+
+[build.stages.rtk-prebuilt.rtk.update]
+provider = "github-release"
+required_platforms = ["linux-amd64"]
+stable_only = true
+tag_prefix = "v"
+
+# --- fd-prebuilt.fd ---
+[build.stages.fd-prebuilt.fd]
+version = "v10.5.0"
+
+[build.stages.fd-prebuilt.fd.artifacts.linux-amd64]
+sha256 = "1fca9f8fb221f26fe37b425db4935dc8180099bdecfd8e031538bfc9396e95f8"
+url = "https://github.com/sharkdp/fd/releases/download/v10.5.0/fd_10.5.0_amd64.deb"
+
+[build.stages.fd-prebuilt.fd.source]
+repository = "sharkdp/fd"
+tag = "v10.5.0"
+type = "github-release"
+
+[build.stages.fd-prebuilt.fd.update]
+provider = "github-release"
+required_platforms = ["linux-amd64"]
+stable_only = true
+tag_prefix = "v"
+
+# ---------------------------------------------------------------------------
+# Node tools — independent cache scopes
+# ---------------------------------------------------------------------------
+
+# --- pi-tools.pi ---
+[build.stages.pi-tools.pi]
+version = "1.1.0"
+
+[build.stages.pi-tools.pi.source]
+package = "@earendil-works/pi-coding-agent"
+release_repository = "earendil-works/pi"
+release_tag_prefix = "v"
+type = "pi-release"
+
+[build.stages.pi-tools.pi.update]
+provider = "npm"
+stable_only = true
+
+# --- openspec-tools.openspec ---
+[build.stages.openspec-tools.openspec]
+version = "1.14.1"
+
+[build.stages.openspec-tools.openspec.source]
+package = "@fission-ai/openspec"
+type = "npm"
+
+[build.stages.openspec-tools.openspec.update]
+provider = "npm"
+stable_only = true
+
+# ---------------------------------------------------------------------------
+# Runtime home artifacts
+# ---------------------------------------------------------------------------
+
+# --- runtime.oh-my-zsh ---
+[build.stages.runtime.oh-my-zsh]
+revision = "d42209f2afa8ec3e6971e5b4695ff27f9d5670d2"
+
+[build.stages.runtime.oh-my-zsh.source]
+repository = "https://github.com/ohmyzsh/ohmyzsh.git"
+type = "git"
+
+[build.stages.runtime.oh-my-zsh.update]
+provider = "git-ref"
+ref = "master"
+
+# ---------------------------------------------------------------------------
+# Pi extensions — installed at runtime by the entrypoint via docker.runtime_installer
+# ---------------------------------------------------------------------------
+
+# --- pi-extensions.pi-proxy ---
+[runtime.pi-extensions.pi-proxy]
+version = "1.0.0"
+
+[runtime.pi-extensions.pi-proxy.source]
+type = "npm"
+package = "pi-proxy"
+
+[runtime.pi-extensions.pi-proxy.artifacts."1.0.0"]
+url = "https://registry.npmjs.org/pi-proxy/-/pi-proxy-1.0.0.tgz"
+integrity = "sha512-UHr/AQV2S0rISwRsD5jmKAo9ZQlZxU9Csh72sGYYDhbkSo44P+XzfRG96OuYYy2G3Iis0a75w3Cp9KYtjpbZxw=="
+
+[runtime.pi-extensions.pi-proxy.update]
+provider = "npm"
+stable_only = true
+
+[runtime.pi-extensions.pi-proxy.override]
+constraint = ">=1.0.0"
+allow_prerelease = false
+scheme = "numeric"
+
+[runtime.pi-extensions.pi-proxy.validation]
+metadata_file = "package.json"

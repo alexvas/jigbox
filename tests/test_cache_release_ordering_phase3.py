@@ -34,8 +34,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def _fixture_inventory(directory: Path) -> Path:
     """Copy the reviewed inventory with deterministic artifact integrities."""
-    source = _REPO_ROOT / "docker-constructor.toml"
-    inventory = directory / "docker-constructor.toml"
+    source = _REPO_ROOT / "jigbox.toml"
+    inventory = directory / "jigbox.toml"
     content = source.read_text()
 
     def replace_integrity(match: re.Match[str]) -> str:
@@ -60,7 +60,7 @@ def _fixture_inventory(directory: Path) -> Path:
 
 
 def _write_companion(inventory: Path, cache_dir: str) -> None:
-    inventory.with_name("docker-constructor.local.toml").write_text(
+    inventory.with_name("jigbox.local.toml").write_text(
         f"[cache]\ndir = {cache_dir!r}\n"
     )
 

@@ -111,7 +111,7 @@ conditional gate from the testing guide.
 For temporary complete diagnostic retention, run in a separate Bash shell:
 
 ```bash
-log=$(mktemp /tmp/docker-constructor-green.XXXXXX.log)
+log=$(mktemp /tmp/jigbox-green.XXXXXX.log)
 scripts/check-green >"$log" 2>&1
 status=$?
 cat "$log"
@@ -157,7 +157,7 @@ the policy module):
 
 | Tests | Exact reason / condition |
 | --- | --- |
-| Foreign-owner snapshot hard-link rejection, two-build ownership maintenance, and foreign-owned constructor project | `an existing 'docker-dev' account is required`; ordinary local environments only, never CI or privileged-helper mode. |
+| Foreign-owner snapshot hard-link rejection, two-build ownership maintenance, and foreign-owned Jigbox project | `an existing 'docker-dev' account is required`; ordinary local environments only, never CI or privileged-helper mode. |
 | Differing-UID private snapshot traversal | `sudo runuser -u nobody unavailable: [Errno 2] No such file or directory: 'sudo'`; ordinary local environments without sudo only, never CI or privileged-helper mode. Other sudo failures are not blanket-approved. |
 | Seven Docker-backed registry acceptance tests | `run through validate-bound-pi-assembly-execution-phase6-registry`; only while `BOUND_PI_PHASE6_HERMETIC` is not `1`. |
 | Docker-backed host deadline/reaping acceptance | `run through validate-bound-pi-assembly-execution-phase6-host`; only while `BOUND_PI_PHASE6_HERMETIC` is not `1`. |

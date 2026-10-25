@@ -40,7 +40,7 @@ from docker.versioning.rendering import (  # noqa: E402
     render_build_vector,
 )
 
-TAG = "docker-constructor-phase5-validation:latest"
+TAG = "jigbox-phase5-validation:latest"
 UNCHANGED = {
     "rtk": ("fd-prebuilt", "toolchain", "pi-tools", "openspec-tools"),
     "fd": ("rtk-prebuilt", "toolchain", "pi-tools", "openspec-tools"),
@@ -304,19 +304,19 @@ def main() -> int:
         log("Checking Docker daemon and BuildKit named-context support")
         require_buildkit()
         projection = resolve_build_projection(
-            load_inventory(ROOT / "docker-constructor.toml").build,
+            load_inventory(ROOT / "jigbox.toml").build,
             {},
             platform="linux-amd64",
         )
         selected = select_build_artifacts(projection)
-        with tempfile.TemporaryDirectory(prefix="constructor-phase5-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="jigbox-phase5-") as temporary:
             work = Path(temporary)
             cache = work / "cache"
             cache.mkdir(mode=0o700)
             log("Materializing and SHA-256-verifying reviewed host artifacts")
             blobs = materialize_build_artifacts(
                 projection,
-                constructor_project_root=ROOT,
+                jigbox_project_root=ROOT,
                 cache_root=cache,
                 transport=UrllibStreamingTransport(HostNetworkPolicy()),
             )
@@ -324,7 +324,7 @@ def main() -> int:
             snapshot = create_artifact_snapshot(
                 selected,
                 blobs,
-                constructor_project_root=ROOT,
+                jigbox_project_root=ROOT,
                 cache_root=cache,
             )
             valid = snapshot.path

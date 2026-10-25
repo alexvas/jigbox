@@ -9,7 +9,7 @@ This module owns:
 
 It does **not** own argument parsing, user prompts, generic rendering,
 exit-code selection, or terminal inspection — those remain in the facade
-(``docker.constructor_cli``).
+(``docker.jigbox_cli``).
 
 All side-effecting operations accept injectable fakes so tests require
 neither a Docker daemon nor systemd.
@@ -46,9 +46,9 @@ from docker.npm_environment.errors import LockedNpmError
 from docker.transactions.errors import attach_secondary
 from docker.versioning.build_cache import (
     BuildCacheError,
-    ConstructorProjectBuildLock,
+    JigboxProjectBuildLock,
     PostCommitBuildError,
-    acquire_constructor_project_build_lock,
+    acquire_jigbox_project_build_lock,
     commit_build_set,
     maintain_uncommitted_blobs,
     recover_abandoned_snapshots,
@@ -202,13 +202,13 @@ class BuildRequest:
     """
 
     inventory_path: str
-    """Path to ``docker-constructor.toml``."""
+    """Path to ``jigbox.toml``."""
 
     platform: str = "linux-amd64"
     """Target platform (``linux-amd64`` or ``linux-arm64``)."""
 
     tag: str | None = None
-    """Optional image-tag override (default: ``pi-cli-pi:latest``)."""
+    """Optional image-tag override (default: ``jigbox:latest``)."""
 
     overrides: Mapping[str, str] = field(
         default_factory=lambda: MappingProxyType({}),
@@ -285,7 +285,7 @@ class BuildRequest:
     """
 
     project_root: str | None = None
-    """Selected constructor-project root owning companions and ``.docker-local``."""
+    """Selected Jigbox-project root owning companions and ``.docker-local``."""
 
     # ── injectable projection boundary (faked in tests) ──────────────
     _publish_projection: Callable[..., PublishResult] | None = None
@@ -515,7 +515,7 @@ class BuildTransactionPlan:
     """Validated host transport policy, separate from Docker rendering."""
 
     cache_root: Path | None = None
-    """Resolved invoking-user constructor cache root for execution."""
+    """Resolved invoking-user Jigbox cache root for execution."""
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -620,7 +620,7 @@ def plan_build(
         if request.context is not None
         else str(inv_path.parent.absolute())
     )
-    tag = request.tag if request.tag is not None else "pi-cli-pi:latest"
+    tag = request.tag if request.tag is not None else "jigbox:latest"
 
     try:
         docker_platform = _docker_platform(request.platform)
@@ -689,7 +689,7 @@ def plan_build(
 
 
 def _default_named_context_supported() -> bool:
-    """Probe the exact ``docker build`` interface used by this constructor."""
+    """Probe the exact ``docker build`` interface used by this Jigbox CLI."""
     completed = subprocess.run(
         ["docker", "build", "--help"],
         shell=False,
@@ -924,7 +924,7 @@ def _format_build_cleanup_diagnostic(exc: BaseException) -> str:
 
 
 def _release_build_lock(
-    lock: ConstructorProjectBuildLock | None,
+    lock: JigboxProjectBuildLock | None,
     primary: BaseException | None = None,
 ) -> Exception | None:
     """Release the build lock exactly once without masking a primary failure.
@@ -973,9 +973,9 @@ def execute_build(
             build_args=build_args,
             display_string=display_string,
         )
-    constructor_project = Path(request.project_root).resolve()
+    jigbox_project = Path(request.project_root).resolve()
 
-    # 1. Confine the host-only constructor documents to the host before any
+    # 1. Confine the host-only Jigbox documents to the host before any
     # materialization, publication, or Docker invocation. Fail closed when the
     # effective context or Dockerfile cannot be confined safely.
     assert plan.render_inputs is not None
@@ -1022,9 +1022,9 @@ def execute_build(
             build_args=build_args,
             display_string=display_string,
         )
-    # Resolve constructor identity once; all implicit build state shares it.
+    # Resolve Jigbox-project identity once; all implicit build state shares it.
     snapshot: MaterializedSnapshot | None = None
-    lock: ConstructorProjectBuildLock | None = None
+    lock: JigboxProjectBuildLock | None = None
     confinement_artifacts: MaterializedConfinement | None = None
 
     def cleanup_confinement() -> None:
@@ -1035,13 +1035,13 @@ def execute_build(
 
     try:
         if plan.cache_root is None:
-            raise SnapshotError("missing resolved constructor cache root")
+            raise SnapshotError("missing resolved Jigbox cache root")
         project_state = resolve_project_state(
-            constructor_project,
+            jigbox_project,
             cache_root=prepare_project_root(plan.cache_root),
         )
-        lock = acquire_constructor_project_build_lock(
-            constructor_project,
+        lock = acquire_jigbox_project_build_lock(
+            jigbox_project,
             cache_root=project_state.cache_root,
         )
         # Generation recovery synchronizes the generation directory, reconciles
@@ -1049,18 +1049,18 @@ def execute_build(
         # predecessor cleanup before materialization, snapshot work, Docker
         # execution, or superseded cleanup.  Failure blocks every side effect.
         recover_build_generations(
-            constructor_project,
+            jigbox_project,
             lock=lock,
             cache_root=project_state.cache_root,
         )
         recover_abandoned_snapshots(
-            constructor_project,
+            jigbox_project,
             lock=lock,
             cache_root=project_state.cache_root,
             project_state=project_state,
         )
         maintain_uncommitted_blobs(
-            constructor_project,
+            jigbox_project,
             lock=lock,
             cache_root=project_state.cache_root,
             project_state=project_state,
@@ -1077,7 +1077,7 @@ def execute_build(
         transport_factory = request._transport_factory or UrllibStreamingTransport
         transport = transport_factory(plan.host_network_policy)
         materialize_kwargs: dict[str, object] = dict(
-            constructor_project_root=constructor_project,
+            jigbox_project_root=jigbox_project,
             cache_root=project_state.cache_root,
             project_state=project_state,
             transport=transport,
@@ -1153,7 +1153,7 @@ def execute_build(
         snapshot = create_artifact_snapshot(
             selected_artifacts,
             blobs,
-            constructor_project_root=constructor_project,
+            jigbox_project_root=jigbox_project,
             cache_root=project_state.cache_root,
             project_state=project_state,
             derived=derived,
@@ -1280,12 +1280,12 @@ def execute_build(
             try:
                 if publish is not None:
                     publish_result = publish(
-                        plan.effective_projection, repo_root=constructor_project
+                        plan.effective_projection, repo_root=jigbox_project
                     )
                 else:
                     publish_result = _publish_projection_default(
                         plan.effective_projection,
-                        repo_root=constructor_project,
+                        repo_root=jigbox_project,
                         project_state=project_state,
                     )
             except Exception as exc:
@@ -1425,7 +1425,7 @@ def execute_build(
             try:
                 assert lock is not None
                 commit_build_set(
-                    constructor_project,
+                    jigbox_project,
                     {selected.identity for selected in selected_artifacts},
                     lock=lock,
                     cache_root=project_state.cache_root,
@@ -1510,13 +1510,11 @@ def execute_build(
         if result is None:
             return BuildResult(
                 exit_kind=ExitKind.OPERATIONAL,
-                message=(
-                    f"failed to release constructor-project build lock: {exc.failure}"
-                ),
+                message=(f"failed to release Jigbox-project build lock: {exc.failure}"),
                 build_args=build_args,
                 display_string=display_string,
             )
-        detail = f"failed to release constructor-project build lock: {exc.failure}"
+        detail = f"failed to release Jigbox-project build lock: {exc.failure}"
         return dataclass_replace(
             result,
             exit_kind=ExitKind.OPERATIONAL,

@@ -1,6 +1,6 @@
 """Phase 3 — deadline, interruption, and mutable-state cleanup (tasks 3.1–3.6).
 
-The constructor-owned total assembly deadline terminates the local docker
+The Jigbox-owned total assembly deadline terminates the local docker
 client, force-removes the deterministic named container, and reaps within a
 bounded grace period before raising a distinct structured timeout failure.
 Interruption (``KeyboardInterrupt``) is cleaned up the same way before it
@@ -564,7 +564,7 @@ class TestUrlFreeFailureNotes(DeadlineTestCase):
             tail_projector=project_tail,
         )
         exc = result.get("error")
-        # The constructor-owned timeout classification stays primary.
+        # The Jigbox-owned timeout classification stays primary.
         self.assertIsInstance(exc, AssemblyTimeoutError)
         self.assertEqual("assembly_timeout", exc.reason)
         rendered = "\n".join([str(exc), *getattr(exc, "__notes__", ())])

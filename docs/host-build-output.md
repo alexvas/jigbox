@@ -1,6 +1,6 @@
 # Host build output
 
-Host-side materialization reports presentation-neutral activity before Docker's native build output begins. Configure presentation only in the untracked local companion, `docker-constructor.local.toml`:
+Host-side materialization reports presentation-neutral activity before Docker's native build output begins. Configure presentation only in the untracked local companion, `jigbox.local.toml`:
 
 ```toml
 [output]
@@ -50,6 +50,6 @@ For `npm ci`, diagnostic silence means only that no stdout or stderr was observe
 
 `Ctrl-C`, timeout, and ordinary failure retain the existing subprocess and cleanup behavior. Healthy presentation coalesces exact repeats on a best-effort basis; interactive mode may replace one conservative unsigned numeric-token variant in its mutable slot, while `lines` keeps changed values as separate durable lines. Saturation or renderer failure can make live output incomplete without changing retained context or the primary result.
 
-Presentation shutdown has one shared five-second completion budget for drain, completion acknowledgement, and worker join. If terminal output blocks beyond that budget, execution can return while a daemon presentation thread and its already-started write remain in flight. The final output may therefore be unavailable on that degraded path. Cancellation prevents subsequent renderer operations after the blocked write returns, and Constructor does not synchronously retry output to the failed stream.
+Presentation shutdown has one shared five-second completion budget for drain, completion acknowledgement, and worker join. If terminal output blocks beyond that budget, execution can return while a daemon presentation thread and its already-started write remain in flight. The final output may therefore be unavailable on that degraded path. Cancellation prevents subsequent renderer operations after the blocked write returns, and Jigbox does not synchronously retry output to the failed stream.
 
 The reviewed npm 11.16.0 research accepted `--loglevel=http`. The canonical locked-assembly invocation and policy identity include that setting so cache reuse cannot cross the prior logging policy. HTTP diagnostics still pass through the selected transformation, terminal-control neutralization, bounded collection, and channel isolation described above.

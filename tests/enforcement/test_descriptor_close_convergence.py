@@ -607,7 +607,7 @@ _PHASE3_MODULES = (
 _PHASE3_PUBLIC_SIGNATURES = {
     ("docker.versioning.build_snapshot", "create_artifact_snapshot"): (
         "(selected: 'Iterable[SelectedBuildArtifact]', blobs: 'Iterable[Path]', "
-        "*, constructor_project_root: 'str | Path', cache_root: 'str | Path | "
+        "*, jigbox_project_root: 'str | Path', cache_root: 'str | Path | "
         "None' = None, project_state: 'ProjectState | None' = None, derived: "
         "'DerivedEnvironmentSource | None' = None) -> 'MaterializedSnapshot'"
     ),
@@ -691,7 +691,7 @@ def _proven_memory_buffer_close(
     """Recognize only fresh, empty stdlib memory buffers, never file streams.
 
     Deliberately no variable/annotation/name-based receiver exemption: the
-    receiver must be the constructor call itself with an imported io origin.
+    receiver must be the Jigbox call itself with an imported io origin.
     Local shadowing or mutation of its import root makes that origin unproven.
     """
     if not isinstance(receiver, ast.Call) or receiver.args or receiver.keywords:
@@ -1031,7 +1031,7 @@ _PHASE4_PUBLIC_SIGNATURES = {
     ),
     ("docker.versioning.build_cache", "BuildCacheState.close"): "(self) -> 'None'",
     ("docker.versioning.build_cache", "open_build_cache_state"): (
-        "(constructor_project_root: 'str | Path', *, cache_root: 'str | Path | "
+        "(jigbox_project_root: 'str | Path', *, cache_root: 'str | Path | "
         "None' = None, project_state: 'ProjectState | None' = None) -> "
         "'BuildCacheState'"
     ),
@@ -1170,7 +1170,7 @@ class BuildCacheStateConvergenceTests(unittest.TestCase):
 #: Phase 5 — the two build-cache directory-handoff functions.
 _PHASE5_FUNCTIONS = (
     "_open_relative_dir",
-    "_bootstrap_constructor_project_lock_parent",
+    "_bootstrap_jigbox_project_lock_parent",
 )
 
 #: Phase 5 — signatures that must stay stable across the migration.
@@ -1181,9 +1181,9 @@ _PHASE5_SIGNATURES = {
     ),
     (
         "docker.versioning.build_cache",
-        "_bootstrap_constructor_project_lock_parent",
+        "_bootstrap_jigbox_project_lock_parent",
     ): (
-        "(constructor_project_root: 'str | Path', *, cache_root: 'str | Path | "
+        "(jigbox_project_root: 'str | Path', *, cache_root: 'str | Path | "
         "None' = None) -> 'tuple[ProjectState, int]'"
     ),
 }
@@ -1247,14 +1247,14 @@ class Phase5HandoffConvergenceTests(unittest.TestCase):
                 self.assertNotIn("DirectoryDescriptor", names)
 
     def test_bootstrap_is_not_a_second_generic_secure_walker(self) -> None:
-        _, _, function = self._function("_bootstrap_constructor_project_lock_parent")
+        _, _, function = self._function("_bootstrap_jigbox_project_lock_parent")
         # A generic walker would expose configuration (owner/creation policy)
         # as parameters and define a reusable inner walk.  The domain bootstrap
         # keeps its policy local and defines no nested walker.
         argument_names = {
             arg.arg for arg in function.args.args + function.args.kwonlyargs
         }
-        self.assertEqual(argument_names, {"constructor_project_root", "cache_root"})
+        self.assertEqual(argument_names, {"jigbox_project_root", "cache_root"})
         nested = [
             node
             for node in ast.walk(function)
@@ -1271,7 +1271,7 @@ class Phase5HandoffConvergenceTests(unittest.TestCase):
             node.id for node in ast.walk(relative) if isinstance(node, ast.Name)
         }
         self.assertIn("BuildCacheError", relative_names)
-        _, _, bootstrap = self._function("_bootstrap_constructor_project_lock_parent")
+        _, _, bootstrap = self._function("_bootstrap_jigbox_project_lock_parent")
         bootstrap_names = {
             node.id for node in ast.walk(bootstrap) if isinstance(node, ast.Name)
         }
@@ -1358,7 +1358,7 @@ _PHASE6_FUNCTIONS: dict[str, tuple[str, ...]] = {
         "publish_verified_blob",
         "_validate_blob_descriptor",
         "_verify_published_blob",
-        "acquire_constructor_project_build_lock",
+        "acquire_jigbox_project_build_lock",
         "_open_blob_algorithm",
         "_remove_snapshot_tree",
     ),

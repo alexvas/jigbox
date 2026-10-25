@@ -1084,7 +1084,7 @@ def load_inventory_raw(versions_path: Path) -> dict[str, object]:
 
 
 def load_inventory(versions_path: Path) -> Inventory:
-    """Load and validate a docker-constructor.toml inventory file."""
+    """Load and validate a jigbox.toml inventory file."""
     identity = DocumentIdentity(DocumentRole.REVIEWED, versions_path)
     return release_owner_result(_load_reviewed_inventory(identity))
 
@@ -1180,7 +1180,7 @@ def _validate_project_documents(
 
 
 def resolve_corporate_trust_bundle_path(repository_root: Path | str) -> Path:
-    """Return the fixed corporate trust source for a constructor project."""
+    """Return the fixed corporate trust source for a Jigbox project."""
     return Path(repository_root) / ".docker-local" / "corporate-ca-bundle.crt"
 
 
@@ -1338,7 +1338,7 @@ def resolve_local_corporate_settings(
     :func:`~docker.versioning.local_project_configuration.load_local_project_configuration`,
     so unknown top-level keys, invalid ``[host-access]`` values, and invalid
     ``[cache]`` values fail closed with an ``InventoryError`` before build/run
-    execution. When corporate trust is enabled, the fixed constructor-project
+    execution. When corporate trust is enabled, the fixed Jigbox-project
     bundle is additionally validated before any Docker invocation. The selected
     root must be supplied by the build/run boundary and is never discovered.
     """

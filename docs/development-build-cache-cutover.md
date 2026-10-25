@@ -4,7 +4,7 @@ The immutable build-generation format does not migrate the old development
 build cache. Perform this cutover once before using the changed build code in
 this checkout.
 
-Run from the constructor project root. Stop any Constructor build for this
+Run from the Jigbox project root. Stop any Jigbox build for this
 project first. This instruction resolves the selected project's external state
 namespace and removes only its `build-artifacts` child; it does not remove the
 shared cache root, another project's namespace, runtime artifacts, or version
@@ -28,7 +28,7 @@ PY
 
 If the command reports that the target does not exist, no old build cache
 remains. Do not replace this instruction with a wildcard or removal of
-`~/.cache`, `$XDG_CACHE_HOME`, the `docker-constructor` cache root, or the
+`~/.cache`, `$XDG_CACHE_HOME`, the `jigbox` cache root, or the
 project namespace. The next build recreates the selected project's
 `build-artifacts` directory and starts with generation 1. Runtime code ignores
 `committed-build.json`; it does not inspect, adopt, reject, or delete that

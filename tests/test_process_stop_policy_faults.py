@@ -44,12 +44,17 @@ def test_each_action_boundary_preserves_primary_and_independent_release(
 
     setattr(action, boundary, fail)
     other = Action(api)
-    policy = api.StopPolicy(
-        (api.StopStage(0.01, action), api.StopStage(0.01, other)), 0.025
-    )
+    # This matrix checks fault precedence and independent release, not deadline
+    # exhaustion. Leave room for xdist worker contention so both stages start.
+    policy = api.StopPolicy((api.StopStage(5, action), api.StopStage(5, other)), 1)
     child = Child((OSError("release"), None))
     primary = ValueError("domain operation")
-    owner = launch(api, policy, child)
+    owner = api.OwnedProcess.launch(
+        ["child"],
+        grace_seconds=11,
+        stop_policy=policy,
+        factory=lambda *a, **k: child,
+    )
     try:
         result = owner.shutdown(primary=primary)
         assert authority(result) is (primary if kind is OSError else error)

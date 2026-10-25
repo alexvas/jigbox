@@ -1,6 +1,6 @@
 """Phase 4.1 RED evidence: `check-updates --suggest` is fully non-mutating.
 
-Runs the real facade (`docker.constructor_cli.main`) end-to-end against a
+Runs the real facade (`docker.jigbox_cli.main`) end-to-end against a
 temporary inventory with stubbed providers (no network), then asserts that
 producing complete replacement fragments never writes the inventory, the
 working directory, a cache policy, or any generated file.
@@ -60,11 +60,11 @@ class TestSuggestIsNonMutating(unittest.TestCase):
     """4.1 — `--suggest` writes nothing while emitting complete fragments."""
 
     def test_suggest_writes_no_files_and_renders_fragment(self) -> None:
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            inv_path = tmp_path / "docker-constructor.toml"
+            inv_path = tmp_path / "jigbox.toml"
             inv_path.write_text(minimal_toml())
             before = inv_path.read_bytes()
 
@@ -78,7 +78,7 @@ class TestSuggestIsNonMutating(unittest.TestCase):
                         "docker.versioning.updates._DEFAULT_PROVIDERS",
                         _stub_providers(),
                     ):
-                        rc = constructor_cli.main(
+                        rc = jigbox_cli.main(
                             [
                                 "--project-directory",
                                 str(pathlib.Path(inv_path).parent),
@@ -98,7 +98,7 @@ class TestSuggestIsNonMutating(unittest.TestCase):
             # appeared: the directory still contains only the inventory.
             self.assertEqual(
                 sorted(p.name for p in tmp_path.iterdir()),
-                ["docker-constructor.toml"],
+                ["jigbox.toml"],
             )
 
             self.assertEqual(rc, 0)

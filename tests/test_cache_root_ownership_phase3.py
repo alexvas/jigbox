@@ -1,7 +1,7 @@
 """Phase 3 cache-root ownership tests.
 
 ``docker.versioning.cache_storage`` is the sole authority for the shared
-constructor cache root.  This module records that ownership and the rule
+Jigbox cache root.  This module records that ownership and the rule
 that keeps it intact:
 
 * Consumers may call the public cache-storage selectors and preparation
@@ -45,7 +45,7 @@ _AUTHORITY_FUNCTIONS = (
     "runtime_artifacts_tmp_child",
 )
 
-# Modules that select, prepare, or consume the *shared* constructor cache
+# Modules that select, prepare, or consume the *shared* Jigbox cache
 # root.  These are the modules where a re-implementation of cache policy
 # would be a real ownership regression.
 _SHARED_CACHE_CONSUMERS = (
@@ -56,7 +56,7 @@ _SHARED_CACHE_CONSUMERS = (
     "docker/versioning/effective.py",
     "docker/versioning/cache.py",
     "docker/versioning/local_project_configuration.py",
-    "docker/constructor_cli.py",
+    "docker/jigbox_cli.py",
     "docker/launcher.py",
 )
 
@@ -200,7 +200,7 @@ class TestConsumersDelegateToCacheStorage(_Phase3TestCase):
                 "resolve_effective_root",
             },
             "docker/versioning/build_cache.py": {"resolve_default_root"},
-            "docker/constructor_cli.py": {
+            "docker/jigbox_cli.py": {
                 "prepare_resolved_root",
                 "resolve_effective_root",
             },
@@ -239,14 +239,14 @@ class TestNoDuplicatedCachePolicy(_Phase3TestCase):
     """No shared-cache consumer may re-implement cache storage policy.
 
     Scope rule: the primitives under test are flagged only when they act
-    on a value whose name denote the shared constructor cache root (an
+    on a value whose name denote the shared Jigbox cache root (an
     identifier or attribute containing ``cache``), or when they assemble a
     canonical shared child.  Passing ``XDG_CACHE_HOME``/``home`` *into* a
     cache-storage API is delegation and is never flagged.
 
     ``artifact_cache.py`` is deliberately out of scope: its ``cache_root``
     parameter is the project-scoped artifact containment root, an
-    independently owned policy, not the shared constructor cache root.
+    independently owned policy, not the shared Jigbox cache root.
     """
 
     def test_no_shared_cache_consumer_normalizes_or_validates_the_root(self) -> None:

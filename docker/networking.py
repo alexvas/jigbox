@@ -277,7 +277,7 @@ class BuildOutputPolicy(str, Enum):
     """How a Docker build exposes its output.
 
     ``CAPTURED`` is the backwards-compatible default; ``STREAMED`` lets
-    Docker inherit the constructor's stdout and stderr.
+    Docker inherit the Jigbox's stdout and stderr.
     """
 
     STREAMED = "streamed"

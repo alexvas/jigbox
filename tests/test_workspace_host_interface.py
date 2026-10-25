@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from docker.constructor_cli import _build_parser, _read_env_key
+from docker.jigbox_cli import _build_parser, _read_env_key
 from docker.launcher import (
     NoWorkspaceError,
     WorkspaceSelection,
@@ -95,7 +95,7 @@ class WorkspaceDotenvTests(unittest.TestCase):
             dotenv.write_text("WORKSPACE_ROOT=/from-env\nBASE_PROJECT_DIR=/old\n")
             self.assertEqual(_read_env_key("WORKSPACE_ROOT", dotenv), "/from-env")
             # The dispatcher reads WORKSPACE_ROOT only from the selected
-            # constructor project's project-local dotenv; BASE_PROJECT_DIR
+            # Jigbox project's project-local dotenv; BASE_PROJECT_DIR
             # is not an active fallback.
 
 
@@ -169,7 +169,7 @@ class WorkspaceTuiTests(unittest.TestCase):
 
     def test_tui_selector_returns_primary_and_extra_workspaces(self) -> None:
         import docker.tui
-        from docker.constructor_cli import _tui_workspace_selector
+        from docker.jigbox_cli import _tui_workspace_selector
         from docker.tui import FlatItem, TreeNode
 
         with tempfile.TemporaryDirectory() as td:
@@ -191,7 +191,7 @@ class WorkspaceTuiTests(unittest.TestCase):
 
     def test_tui_selector_lexically_absolutizes_relative_tree_paths(self) -> None:
         import docker.tui
-        from docker.constructor_cli import _tui_workspace_selector
+        from docker.jigbox_cli import _tui_workspace_selector
         from docker.tui import FlatItem, TreeNode
 
         primary = FlatItem("tree", "primary", node=TreeNode(Path("link"), "primary"))
@@ -214,7 +214,7 @@ class WorkspaceDtoTests(unittest.TestCase):
             image="image",
             container_name="pi-1",
             projection_host_path="/tmp/p",
-            projection_container_path="/run/pi-cli/docker-constructor.runtime.toml",
+            projection_container_path="/run/jigbox/jigbox.runtime.toml",
             pi_home_host="/tmp/pi",
             workspace="/work/main",
             extra_workspaces=("/work/extra",),

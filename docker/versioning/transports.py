@@ -61,7 +61,7 @@ def build_transports(
         hits the network.
     inventory_cache:
         Optional ``CacheConfig`` from the validated inventory
-        (``[cache]`` section of ``docker-constructor.toml``).
+        (``[cache]`` section of ``jigbox.toml``).
     local_cache:
         Optional ``LocalCacheConfig`` cache slice of the shared local
         aggregate result (``[cache]`` section of the host-only companion).
@@ -167,7 +167,7 @@ def build_transports(
                 disk_cache=disk,
             )
         else:
-            # Resolve and prepare the shared dedicated constructor root
+            # Resolve and prepare the shared dedicated Jigbox cache root
             # before constructing DiskCache. cache_storage owns root
             # validation/hardening; DiskCache owns JSON format and TTL.
             local_dir = (

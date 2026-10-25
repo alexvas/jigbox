@@ -463,7 +463,7 @@ class VerifyBuildRequest:
     """Request to verify a built image against host-side expectations."""
 
     image: str
-    """Docker image to inspect (e.g. ``"pi-cli-pi:latest"``)."""
+    """Docker image to inspect (e.g. ``"jigbox:latest"``)."""
     effective_projection_path: Path
     """Path to the host-side effective build projection TOML file."""
     runner: ProcessRunner

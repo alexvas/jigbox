@@ -37,10 +37,10 @@ def _render(
     if host_access is None:
         host_access = RunHostAccess.disabled()
     values = dict(
-        image="pi-cli-pi:latest",
+        image="jigbox:latest",
         container_name="pi-1",
         projection_host_path="/cache/projects/p/runtime/runtime.toml",
-        projection_container_path="/run/pi-cli/docker-constructor.runtime.toml",
+        projection_container_path="/run/jigbox/jigbox.runtime.toml",
         project_state_runtime_root="/cache/projects/p/runtime",
         pi_home_host="/host/.pi",
         workspace="/work/primary",

@@ -4,7 +4,7 @@ This module owns inventory loading, scoped traversal, effective-resolution,
 override application, provider setup, transport/token resolution, filtering,
 and update execution.  It does **not** own argument parsing, user-facing
 rendering, or the ``CommandDispatcher`` protocol boundary — those remain
-in ``docker.docker-constructor`` (the facade).
+in ``docker.jigbox`` (the facade).
 """
 
 from __future__ import annotations

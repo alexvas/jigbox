@@ -68,7 +68,7 @@ def digest_valid_selected_artifacts(_projection=None):
 def publish_digest_valid_artifacts(
     projection=None,
     *,
-    constructor_project_root,
+    jigbox_project_root,
     cache_root=None,
     project_state=None,
     **_kwargs,
@@ -78,7 +78,7 @@ def publish_digest_valid_artifacts(
         publish_verified_blob(
             selected.identity,
             DIGEST_VALID_ARTIFACT_BYTES[selected.name],
-            constructor_project_root=constructor_project_root,
+            jigbox_project_root=jigbox_project_root,
             cache_root=cache_root,
             project_state=project_state,
         )
@@ -86,9 +86,9 @@ def publish_digest_valid_artifacts(
     )
 
 
-INVENTORY_PATH = Path(_TEMPORARY_DIRECTORY.name) / "docker-constructor.toml"
+INVENTORY_PATH = Path(_TEMPORARY_DIRECTORY.name) / "jigbox.toml"
 # Stable test-owned reviewed inventory, never the repository's live
-# ``docker-constructor.toml``.  Dependency bumps and optional-extension
+# ``jigbox.toml``.  Dependency bumps and optional-extension
 # changes must not invalidate build/orchestration consumers.
 INVENTORY_PATH.write_text(stable_inventory_text(), encoding="utf-8")
 

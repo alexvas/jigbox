@@ -58,7 +58,7 @@ Capture complete stdout/stderr temporarily and preserve the runner's exit
 status. Run this Bash block in a subshell or separate shell because it exits:
 
 ```bash
-log=$(mktemp /tmp/docker-constructor-pytest.XXXXXX.log)
+log=$(mktemp /tmp/jigbox-pytest.XXXXXX.log)
 .venv/bin/python -m pytest tests -n 8 --dist loadfile --tb=short -q \
   >"$log" 2>&1
 status=$?

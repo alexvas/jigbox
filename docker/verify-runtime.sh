@@ -7,22 +7,22 @@
 # container.
 #
 # For version-level and extension-integrity verification use the
-# constructor facade:
+# Jigbox facade:
 #
 #     # Build-scope checks (tool versions inside image):
-#     ./docker/docker-constructor.py verify --scope build --image "$IMAGE"
+#     ./docker/jigbox.py verify --scope build --image "$IMAGE"
 #
 #     # Runtime-scope checks (extensions, ownership, mounts):
-#     ./docker/docker-constructor.py verify --scope runtime \
+#     ./docker/jigbox.py verify --scope runtime \
 #         --image "$IMAGE"                          \
 #         --container <container-name>               \
 #         --runtime-projection <host-path.toml>
 #
 #     # Both scopes (auto-detects container):
-#     ./docker/docker-constructor.py verify --image "$IMAGE"
+#     ./docker/jigbox.py verify --image "$IMAGE"
 #
 set -eu
-IMAGE="${1:-pi-cli-pi:latest}"
+IMAGE="${1:-jigbox:latest}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -37,7 +37,7 @@ from pathlib import Path
 from docker.versioning.inventory import load_inventory
 from docker.versioning.effective import resolve_runtime, create_runtime_projection
 
-inv = load_inventory(Path(sys.argv[2]) / "docker-constructor.toml")
+inv = load_inventory(Path(sys.argv[2]) / "jigbox.toml")
 proj = resolve_runtime(inv.runtime, {})
 with create_runtime_projection(proj) as h:
     shutil.copy2(h.path, sys.argv[1])
@@ -46,15 +46,15 @@ with create_runtime_projection(proj) as h:
 # ── Run smoke checks inside a temporary container ────────────────
 docker run --rm \
     -e CHOWN_WORK_ON_START=0 \
-    --mount "type=bind,src=$PROJ_FILE,dst=/run/pi-cli/docker-constructor.runtime.toml,readonly" \
+    --mount "type=bind,src=$PROJ_FILE,dst=/run/jigbox/jigbox.runtime.toml,readonly" \
     --mount "type=bind,src=$PI_HOME_DIR,dst=/home/dev/.pi" \
     "$IMAGE" bash -c '
   set -eu
 
   test "$(id -un)" = dev
 
-  # Runtime projection — mounted read-only by the constructor launcher.
-  RUNTIME_PROJ="/run/pi-cli/docker-constructor.runtime.toml"
+  # Runtime projection — mounted read-only by the Jigbox launcher.
+  RUNTIME_PROJ="/run/jigbox/jigbox.runtime.toml"
   test -f "$RUNTIME_PROJ" || { echo "MISSING: $RUNTIME_PROJ" >&2; exit 1; }
   test -r "$RUNTIME_PROJ" || { echo "ERROR: dev cannot read $RUNTIME_PROJ" >&2; exit 1; }
   if test -w "$RUNTIME_PROJ"; then echo "ERROR: dev can write $RUNTIME_PROJ (should be ro mount)" >&2; exit 1; fi
@@ -105,7 +105,7 @@ docker run --rm \
 
   echo "=== version checks ==="
   # Validate that every installed tool reports a parseable dotted version.
-  # Exact version matches are verified host-side by docker-constructor.py verify.
+  # Exact version matches are verified host-side by jigbox.py verify.
   _extract_version() {
     output="$1"
     printf "%s" "$output" | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1
@@ -128,7 +128,7 @@ docker run --rm \
   # Legacy wrapper must be absent after remove-install-pi-extensions-wrapper.
   test ! -f /home/dev/install-pi-extensions.sh || { echo "STALE: /home/dev/install-pi-extensions.sh must be absent" >&2; exit 1; }
   # Protected Python installer module must be present at the known path.
-  installer="/usr/local/lib/pi-cli/docker/runtime_installer.py"
+  installer="/usr/local/lib/jigbox/docker/runtime_installer.py"
   test -f "$installer" || { echo "MISSING: $installer" >&2; exit 1; }
   test -r "$installer" || { echo "UNREADABLE: $installer" >&2; exit 1; }
   # Entrypoint must invoke the protected Python installer, not a shell wrapper.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Apply rootless-Docker port-forward override and run gateway diagnosis.
 # Requires: rootless Docker (systemctl --user docker.service) and
-# docker-gateway host-access mode enabled in docker-constructor.toml.
+# docker-gateway host-access mode enabled in jigbox.toml.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,4 +20,4 @@ sleep 3
 docker info 2>/dev/null | grep -i rootless || true
 
 echo "Verifying host reachability from container (ephemeral probe server):"
-exec python3 "${ROOT_DIR}/docker/docker-constructor.py" doctor
+exec python3 "${ROOT_DIR}/docker/jigbox.py" doctor

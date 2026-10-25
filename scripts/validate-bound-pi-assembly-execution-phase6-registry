@@ -10,7 +10,7 @@ readonly PREFIX="dc-bound-pi-phase6-registry"
 
 usage() { printf 'Usage: %s [--evidence-dir DIR] [--local-config FILE]\n' "${0##*/}"; }
 EVIDENCE_DIR=""
-LOCAL_CONFIG="$ROOT/docker-constructor.local.toml"
+LOCAL_CONFIG="$ROOT/jigbox.local.toml"
 while (($#)); do
   case "$1" in
     --evidence-dir)
@@ -69,7 +69,7 @@ cleanup() {
   if command -v docker >/dev/null 2>&1; then
     mapfile -t containers < <(sort -u "$RESOURCE_FILE" 2>/dev/null || true)
     ((${#containers[@]} == 0)) || docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
-    mapfile -t networks < <(docker network ls -q --filter "label=com.docker-constructor.phase6-run=$RUN_ID" 2>/dev/null || true)
+    mapfile -t networks < <(docker network ls -q --filter "label=com.jigbox.phase6-run=$RUN_ID" 2>/dev/null || true)
     for network in "${networks[@]}"; do docker network rm "$network" >/dev/null 2>&1 || true; done
   fi
   [[ $STATUS -eq 0 ]] || STATUS=$rc
@@ -128,7 +128,7 @@ while IFS= read -r name; do
   [[ -n "$name" ]] || continue
   if docker inspect "$name" >/dev/null 2>&1; then containers+="${containers:+ }$name"; fi
 done < <(sort -u "$RESOURCE_FILE")
-networks="$(docker network ls -q --filter "label=com.docker-constructor.phase6-run=$RUN_ID")"
+networks="$(docker network ls -q --filter "label=com.jigbox.phase6-run=$RUN_ID")"
 if [[ -n "$containers$networks" ]]; then
   DETAIL='local-registry acceptance left labeled Docker resources'
   printf 'error: %s; containers=%s networks=%s\n' "$DETAIL" "${containers:-<none>}" "${networks:-<none>}" >&2

@@ -2,7 +2,7 @@
 
 # Pi Docker runtime
 
-用于 Pi 和开发工具的隔离 Docker 环境。除 Debian 外，所有选定输入都保存在 `docker-constructor.toml`；不要在 README、`.env`、Dockerfile 或 Compose 中重复具体版本。
+用于 Pi 和开发工具的隔离 Docker 环境。除 Debian 外，所有选定输入都保存在 `jigbox.toml`；不要在 README、`.env`、Dockerfile 或 Compose 中重复具体版本。
 
 ## 支持的主机环境和要求
 
@@ -17,8 +17,8 @@
 先验证已审核的清单，再构建镜像：
 
 ```bash
-./docker/docker-constructor.py validate
-./docker/docker-constructor.py build -y
+./docker/jigbox.py validate
+./docker/jigbox.py build -y
 ```
 
 普通文本构建会在 Docker/BuildKit 产生进度时原样显示。需要单个机器可读结果时，请使用 `--output json`。
@@ -26,14 +26,14 @@
 构建不需要项目路径、`.env` 或可访问的 host gateway。gateway 诊断只用于运行时容器到主机的连通性；对于 rootless Docker，请在需要检查或修复该连通性时单独运行 `doctor`：
 
 ```bash
-./docker/docker-constructor.py doctor
-./docker/docker-constructor.py doctor --apply-rootless-override -y
+./docker/jigbox.py doctor
+./docker/jigbox.py doctor --apply-rootless-override -y
 ```
 
 显式 Python 版本覆盖方式：
 
 ```bash
-./docker/docker-constructor.py build --override build.stages.toolchain.python.version=X.Y.Z
+./docker/jigbox.py build --override build.stages.toolchain.python.version=X.Y.Z
 ```
 
 约束只接受完整 `X.Y.Z` 版本上的 `==, >, >=, <, <=`。通配符、不完整版本、OR 和 prerelease 会被拒绝，除非策略明确允许。清单固定已审核的非 Debian 输入，但 Debian 仓库和 BuildKit 元数据意味着不能保证逐字节相同的 OCI 镜像。
@@ -42,7 +42,7 @@
 
 普通构建和运行不需要连接主机。主机访问**默认禁用**：省略 `[runtime.host-access]`；除非需要自定义缓存目录，否则无需创建本地伴生文件。
 
-若容器需要访问主机上的服务，请在 `docker-constructor.toml` 中启用以下两种已审核策略之一：
+若容器需要访问主机上的服务，请在 `jigbox.toml` 中启用以下两种已审核策略之一：
 
 ```toml
 [runtime.host-access]
@@ -58,22 +58,22 @@ mode = "docker-gateway" # 或 "external-address"
 当 Docker 网关是连接主机的正确路径时使用此模式。运行一次 doctor 来诊断网关并保存选中的具体地址：
 
 ```bash
-./docker/docker-constructor.py doctor
+./docker/jigbox.py doctor
 ```
 
-Doctor 会将 `[host-access].address` 写入位于 `docker-constructor.toml` 同一目录的 `docker-constructor.local.toml`。如果网络变化导致地址失效，请再次运行 doctor。地址缺失时，`run` 会失败并提示运行 doctor；普通 `run` 从不探测 Docker，也不修改本地状态。Doctor 只在 `docker-gateway` 模式执行网关诊断、保存和修复；对于 `external-address` 和禁用的主机访问，它不诊断、不覆盖、不保存也不修复状态。
+Doctor 会将 `[host-access].address` 写入位于 `jigbox.toml` 同一目录的 `jigbox.local.toml`。如果网络变化导致地址失效，请再次运行 doctor。地址缺失时，`run` 会失败并提示运行 doctor；普通 `run` 从不探测 Docker，也不修改本地状态。Doctor 只在 `docker-gateway` 模式执行网关诊断、保存和修复；对于 `external-address` 和禁用的主机访问，它不诊断、不覆盖、不保存也不修复状态。
 
 ### external-address：自行提供地址
 
 当主机服务可通过已知的主机接口 IP 访问时使用此模式。请自行在本地伴生文件中指定该 IP；doctor 不会发现、替换、保存或修复 external-address 状态：
 
 ```toml
-# docker-constructor.toml
+# jigbox.toml
 [runtime.host-access]
 enabled = true
 mode = "external-address"
 
-# docker-constructor.local.toml
+# jigbox.local.toml
 [host-access]
 address = "192.0.2.10"
 ```
@@ -82,7 +82,7 @@ address = "192.0.2.10"
 
 ### 构造器项目与本地伴生文件
 
-每个命令选择一个构造器项目：默认使用当前工作目录，或使用 `--project-directory DIR`。其固定布局是在该目录下直接包含 `docker-constructor.toml`、可选的 `docker-constructor.local.toml`、`Dockerfile`、可选的 `.env` 和 `.docker-local/`。本地伴生文件只包含机器相关状态，不能覆盖已审核的策略、依赖项或 `cache.ttl`。
+每个命令选择一个构造器项目：默认使用当前工作目录，或使用 `--project-directory DIR`。其固定布局是在该目录下直接包含 `jigbox.toml`、可选的 `jigbox.local.toml`、`Dockerfile`、可选的 `.env` 和 `.docker-local/`。本地伴生文件只包含机器相关状态，不能覆盖已审核的策略、依赖项或 `cache.ttl`。
 
 ### 可选代理端口和环境变量
 
@@ -93,24 +93,24 @@ address = "192.0.2.10"
 将可移植的缓存策略保留在已审核的清单中，将机器相关路径放入本地伴生文件：
 
 ```toml
-# docker-constructor.toml
+# jigbox.toml
 [cache]
 ttl = 3600
 
-# docker-constructor.local.toml
+# jigbox.local.toml
 [cache]
 dir = "/home/dev/.cache/pi-docker"
 ```
 
-`cache.ttl` 属于已审核的 `docker-constructor.toml`；`cache.dir` 只能位于 `docker-constructor.local.toml`。`--no-cache` 只为一次更新检查绕过 HTTP 缓存，不会修改已审核的 TTL。
+`cache.ttl` 属于已审核的 `jigbox.toml`；`cache.dir` 只能位于 `jigbox.local.toml`。`--no-cache` 只为一次更新检查绕过 HTTP 缓存，不会修改已审核的 TTL。
 
-未设置 `[cache].dir` 时，若 `XDG_CACHE_HOME` 非空且为绝对路径，持久化根目录为 `${XDG_CACHE_HOME}/docker-constructor`；否则为 `~/.cache/docker-constructor`。HTTP 响应位于 `versioning/`；已验证工件、锁和临时状态分别位于 `runtime-artifacts/blobs`、`runtime-artifacts/locks` 和 `runtime-artifacts/tmp`。运行时投影和默认 evidence 保存在由所选构造器项目的规范路径确定的外部项目状态命名空间中；不会在构造器项目或 workspace 中隐式创建 `.docker-generated` 目录。
+未设置 `[cache].dir` 时，若 `XDG_CACHE_HOME` 非空且为绝对路径，持久化根目录为 `${XDG_CACHE_HOME}/jigbox`；否则为 `~/.cache/jigbox`。HTTP 响应位于 `versioning/`；已验证工件、锁和临时状态分别位于 `runtime-artifacts/blobs`、`runtime-artifacts/locks` 和 `runtime-artifacts/tmp`。运行时投影和默认 evidence 保存在由所选构造器项目的规范路径确定的外部项目状态命名空间中；不会在构造器项目或 workspace 中隐式创建 `.docker-generated` 目录。
 
 本地 `cache.dir` 必须是绝对、专用且由构造器拥有的根目录。不得选择 `/`、主目录、`XDG_CACHE_HOME` 本身或其祖先。构造器目录使用 `0700`，HTTP entries 使用 `0600`，已验证 blobs 使用 `0444`；不会 chmod 包括 `XDG_CACHE_HOME` 在内的现有父目录。若所选路径由其他用户拥有或无法加固，请恢复其所有权或删除陈旧的构造器子树后重试。使用本地缓存目录不需要启用主机访问。
 
 ### 企业信任与应用代理
 
-企业网络设置是机器本地配置：只在解析到的本地伴生文件 `docker-constructor.local.toml` 中添加 `[corporate-trust]` 和 `[network.proxy]`，并将证书放在固定仓库路径 `.docker-local/corporate-ca-bundle.crt`。例如：
+企业网络设置是机器本地配置：只在解析到的本地伴生文件 `jigbox.local.toml` 中添加 `[corporate-trust]` 和 `[network.proxy]`，并将证书放在固定仓库路径 `.docker-local/corporate-ca-bundle.crt`。例如：
 
 ```toml
 [corporate-trust]
@@ -146,7 +146,7 @@ no_proxy = "localhost,.corp.example"
 打开交互式 workspace 选择器：
 
 ```bash
-./docker/docker-constructor.py run --tui
+./docker/jigbox.py run --tui
 ```
 
 选中的主 workspace 会成为容器工作目录，并按相同绝对路径进行 1:1 bind mount。额外 workspace 以 `WORKSPACE_PATH_2`、`WORKSPACE_PATH_3`……的形式连续编号进行 1:1 mount，无数量上限。主机 `~/.pi` 挂载到 `/home/dev/.pi`。可在所选构造器项目的 `.env` 设置 `WORKSPACE_ROOT`，或传入 `--workspace-root` 来选择 TUI 树根目录。
@@ -154,14 +154,14 @@ no_proxy = "localhost,.corp.example"
 使用显式 workspace 直接启动：
 
 ```bash
-./docker/docker-constructor.py run --workspace /path/to/primary --extra-workspace /path/to/extra
+./docker/jigbox.py run --workspace /path/to/primary --extra-workspace /path/to/extra
 ```
 
 ### 运行时扩展工件
 
 在 Docker 启动前，`run` 会在主机上选择已审核的运行时扩展，并将每个选定 tarball 写入私有的 content-addressed cache。首次启动时，如果选定工件尚未缓存，可能需要网络来获取已审核的工件。后续启动会复用已验证的 cache hit，不需要扩展工件网络访问，因此可以离线启动。
 
-容器不会获得工件 URL 或 cache 目录。它只获得窄化的运行时投影，以及每个已选、已验证工件在 `/run/pi-cli/runtime-artifacts` 下的一个只读文件挂载；未选中的 cache 内容绝不会被挂载。如果 cache miss 无法下载、验证或发布，`run` 会在 Docker 启动前失败。没有公开的 prefetch 命令；缓存物化由 `run` 准备阶段负责。
+容器不会获得工件 URL 或 cache 目录。它只获得窄化的运行时投影，以及每个已选、已验证工件在 `/run/jigbox/runtime-artifacts` 下的一个只读文件挂载；未选中的 cache 内容绝不会被挂载。如果 cache miss 无法下载、验证或发布，`run` 会在 Docker 启动前失败。没有公开的 prefetch 命令；缓存物化由 `run` 准备阶段负责。
 
 ## 3. 更新环境组件
 
@@ -170,35 +170,35 @@ no_proxy = "localhost,.corp.example"
 1. 只检查 Pi 并请求可审核建议：
 
    ```bash
-   ./docker/docker-constructor.py check-updates --only build.stages.pi-tools.pi --suggest
+   ./docker/jigbox.py check-updates --only build.stages.pi-tools.pi --suggest
    ```
 
-2. `--suggest` 是 **non-mutating**：它输出的是完整的手动替换块，绝不会自动编辑文件，也不能追加到 TOML 末尾。在规范的 `docker-constructor.toml` 中，找到 `# --- pi-tools.pi ---` 标题，并替换该块直到下一个 `# --- ... ---` 标题。片段会保留未变更的 source、update-policy、override、validation 和所有已配置平台工件；请与候选值一并审核。标题只用于视觉定位；请使用完整的 TOML 表路径来定位已审核的条目。
+2. `--suggest` 是 **non-mutating**：它输出的是完整的手动替换块，绝不会自动编辑文件，也不能追加到 TOML 末尾。在规范的 `jigbox.toml` 中，找到 `# --- pi-tools.pi ---` 标题，并替换该块直到下一个 `# --- ... ---` 标题。片段会保留未变更的 source、update-policy、override、validation 和所有已配置平台工件；请与候选值一并审核。标题只用于视觉定位；请使用完整的 TOML 表路径来定位已审核的条目。
 3. 验证并审查准确变更：
 
    ```bash
-   ./docker/docker-constructor.py validate
-   git diff -- docker-constructor.toml
+   ./docker/jigbox.py validate
+   git diff -- jigbox.toml
    ```
 
 4. 重新构建并验证运行时镜像：
 
    ```bash
-   ./docker/docker-constructor.py build
-   ./docker/docker-constructor.py verify
+   ./docker/jigbox.py build
+   ./docker/jigbox.py verify
    ```
 
 ### 组件生命周期
 
 | 类别 | 代表组件 | 安装位置 / 所有者 | 更新来源 |
 |---|---|---|---|
-| Base image | Node 基础镜像 | 镜像拥有的 OCI 层 | `docker-constructor.toml` 中的 Docker registry 元数据 |
+| Base image | Node 基础镜像 | 镜像拥有的 OCI 层 | `jigbox.toml` 中的 Docker registry 元数据 |
 | Toolchain | Rust、uv、Python、ty | builder/镜像拥有的路径 | Rust channel、GitHub、uv、PyPI |
 | Node CLIs | Pi、OpenSpec | 镜像拥有的全局工具 | npm |
 | Prebuilt binaries | rtk、fd | 镜像拥有的运行时二进制 | GitHub releases 和 checksums |
 | Shell runtime | Oh My Zsh | 镜像中的 `/home/dev` 内容 | Git revision |
 | Pi extensions | pi-read、usage、proxy、rtk 注册 | 主机挂载的 `/home/dev/.pi` | `runtime.pi-extensions` npm 元数据 |
-| Debian packages | 系统工具和库 | 镜像系统路径 | APT；不属于 `docker-constructor.toml` 更新发现 |
+| Debian packages | 系统工具和库 | 镜像系统路径 | APT；不属于 `jigbox.toml` 更新发现 |
 
 更新其他托管组件时，找到清单路径，运行 `check-updates --only <path> --suggest`，替换完整的建议块而不是追加单独字段。审核保留字段和所有已配置平台工件，然后执行验证、diff 审查、重建和运行时验证。对于 `runtime.pi-extensions`，重建只更新镜像的有效清单，不更新挂载状态；请在"维护"中刷新。
 
@@ -230,7 +230,7 @@ no_proxy = "localhost,.corp.example"
 ### 验证镜像
 
 ```bash
-./docker/docker-constructor.py verify
+./docker/jigbox.py verify
 ```
 
 ### 刷新挂载的 Pi extensions
@@ -238,7 +238,7 @@ no_proxy = "localhost,.corp.example"
 更改 `runtime.pi-extensions` 后，挂载目标 Pi home 并启动容器 —— 入口点将自动通过 `docker.runtime_installer` 运行幂等安装程序：
 
 ```bash
-./docker/docker-constructor.py run --workspace /path/to/primary
+./docker/jigbox.py run --workspace /path/to/primary
 ```
 
 ### 修复主机所有权和权限

@@ -65,7 +65,7 @@ _PROXY = "http://proxy.example.test:3128"
 _NO_PROXY = "localhost,127.0.0.1,.internal"
 _TRUST_BUNDLE = "/corp/trust/bundle.crt"
 
-#: Closed constructor-owned client CA variables applied on enabled trust.
+#: Closed Jigbox-owned client CA variables applied on enabled trust.
 _CLIENT_CA_NAMES = (
     "NODE_EXTRA_CA_CERTS",
     "SSL_CERT_FILE",
@@ -282,7 +282,7 @@ class TestEnabledDisabledProjection(unittest.TestCase):
 class TestClientCaEnvironmentEnabled(unittest.TestCase):
     """Tasks 2.5, 2.11, 2.13 — enabled trust propagates the closed mapping.
 
-    Every constructor-launched standalone npm assembler run vector must
+    Every Jigbox-launched standalone npm assembler run vector must
     receive exactly the five fixed client CA assignments while preserving
     the pre-existing ``npm_config_cafile`` behavior.
     """
@@ -410,10 +410,10 @@ class TestStandaloneAssemblerLaunchVectorParity(unittest.TestCase):
 
         primary = render_run_vector(
             RunRenderInputs(
-                image="pi-cli-pi:latest",
+                image="jigbox:latest",
                 container_name="pi-1",
                 projection_host_path="/tmp/.docker-generated/runtime/projection.toml",
-                projection_container_path="/run/pi-cli/docker-constructor.runtime.toml",
+                projection_container_path="/run/jigbox/jigbox.runtime.toml",
                 pi_home_host="/home/user/.pi",
                 workspace="/work/project",
                 host_access=RunHostAccess.disabled(),
@@ -480,7 +480,7 @@ class TestOnlyResolvedPolicyReceived(_AssemblerTestBase):
         self.assertIn(f"{_TRUST_BUNDLE}:{SYSTEM_CA_BUNDLE}:ro", volumes)
         self.assertEqual(volumes.count(f"{_TRUST_BUNDLE}:{SYSTEM_CA_BUNDLE}:ro"), 1)
 
-        # No constructor-specific build-argument names, no env-file, no
+        # No Jigbox-specific build-argument names, no env-file, no
         # --network, and no credential-bearing tokens reach the process.
         self.assertNotIn("--env-file", argv)
         self.assertNotIn("--network", argv)

@@ -1,11 +1,11 @@
 # Sourced by build-stage network commands (never executed directly).
 #
-# Corporate trust: when enabled, export the complete constructor-owned client
-# CA mapping from the constructor-specific PI_CORPORATE_CA_PATH build argument,
+# Corporate trust: when enabled, export the complete Jigbox-owned client
+# CA mapping from the Jigbox-specific PI_CORPORATE_CA_PATH build argument,
 # overriding any same-named values inherited from the base image.
 #
 # Network proxy: when configured, export every required proxy variable from the
-# constructor-specific PI_CORPORATE_PROXY_URL / PI_CORPORATE_NO_PROXY build
+# Jigbox-specific PI_CORPORATE_PROXY_URL / PI_CORPORATE_NO_PROXY build
 # arguments, overriding any inherited proxy values.
 #
 # When either feature is disabled, this script leaves the inherited environment

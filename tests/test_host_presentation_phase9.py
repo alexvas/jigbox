@@ -526,9 +526,9 @@ class TestOrderedInbox(unittest.TestCase):
     def test_facade_control_exhaustion_preserves_actual_build_result(self):
         from pathlib import Path
 
-        from docker.constructor_cli import CommandRequest, _real_dispatcher
+        from docker.jigbox_cli import CommandRequest, _real_dispatcher
         from docker.versioning.build_orchestration import BuildResult
-        from docker.versioning.constructor_project import ConstructorProject
+        from docker.versioning.jigbox_project import JigboxProject
 
         entered = threading.Event()
         release = threading.Event()
@@ -565,7 +565,7 @@ class TestOrderedInbox(unittest.TestCase):
 
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="text",
             verbose=False,
             color="never",
@@ -1520,7 +1520,7 @@ class TestInteractiveUrlIdentity(unittest.TestCase):
 
 class TestNoLiveSink(unittest.TestCase):
     def test_json_and_default_noninteractive_create_no_session(self):
-        from docker import constructor_cli
+        from docker import jigbox_cli
         from docker.versioning.model import LocalOutputPolicy
 
         for policy, text_output, tty in (
@@ -1530,7 +1530,7 @@ class TestNoLiveSink(unittest.TestCase):
             (LocalOutputPolicy("off", False), True, False),
         ):
             with self.subTest(policy=policy, text_output=text_output, tty=tty):
-                session = constructor_cli._make_presentation_session(
+                session = jigbox_cli._make_presentation_session(
                     policy, text_output=text_output, stderr_is_tty=tty
                 )
                 self.assertIsNone(session)

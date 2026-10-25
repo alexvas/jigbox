@@ -4,7 +4,7 @@ The standalone npm assembler executor drains stdout/stderr concurrently,
 decodes UTF-8 incrementally, streams committed terminal-safe prefixes without
 waiting for newline, neutralizes terminal controls, appends one bounded
 oversized-line marker while discarding only the suffix, retains bounded 64 KiB
-tails, and serializes a single constructor-owned sink behind a non-blocking
+tails, and serializes a single Jigbox-owned sink behind a non-blocking
 64-chunk queue.  These tests exercise the streaming primitives directly and
 through ``assemble``.
 """
@@ -29,7 +29,7 @@ _THIS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(_THIS_DIR.parent))
 
 # Repository/test path setup must run before these imports.
-from docker.constructor_cli import CommandRequest, _real_dispatcher, _render  # noqa: E402
+from docker.jigbox_cli import CommandRequest, _real_dispatcher, _render  # noqa: E402
 from docker.npm_environment import (  # noqa: E402
     READ_CHUNK_BYTES,
     READER_FAILURE_DETAIL_BYTES,
@@ -73,7 +73,6 @@ from docker.versioning.build_orchestration import (  # noqa: E402
     BuildResult,
     _host_failure_context,
 )
-from docker.versioning.constructor_project import ConstructorProject  # noqa: E402
 from docker.versioning.dispatch_types import ExitKind  # noqa: E402
 from docker.versioning.host_presentation import (  # noqa: E402
     HostPresentationMode,
@@ -86,6 +85,7 @@ from docker.versioning.host_progress import (  # noqa: E402
     HostStep,
     HostStructuredDiagnostic,
 )
+from docker.versioning.jigbox_project import JigboxProject  # noqa: E402
 from docker.versioning.model import NetworkUrlDisplay  # noqa: E402
 from docker.versioning.npm_diagnostic_stream import (  # noqa: E402
     DIAGNOSTIC_LINE_LIMIT_BYTES,
@@ -1484,7 +1484,7 @@ class TestTerminalNeutralizationRouteAudit(unittest.TestCase):
         )
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="json",
             verbose=False,
             color="never",
@@ -1586,7 +1586,7 @@ class TestTerminalNeutralizationRouteAudit(unittest.TestCase):
         )
         request = CommandRequest(
             command="build",
-            constructor_project=ConstructorProject(Path.cwd().resolve()),
+            jigbox_project=JigboxProject(Path.cwd().resolve()),
             output="json",
             verbose=False,
             color="never",

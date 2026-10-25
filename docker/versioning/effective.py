@@ -917,7 +917,7 @@ def _generate_projection_path(
     token = _fs.urandom(16).hex()
     return _fs.path.join(
         runtime_dir,
-        f"docker-constructor.runtime.{token}.toml",
+        f"jigbox.runtime.{token}.toml",
     )
 
 

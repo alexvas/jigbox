@@ -8,7 +8,7 @@ These tests pin:
   headers retain the full canonical path;
 * visual comments are display-only — missing, altered, or duplicated
   comments never change parsing, validation, or fragment construction;
-* the repository canonical ``docker-constructor.toml`` carries the matching
+* the repository canonical ``jigbox.toml`` carries the matching
   visual header immediately before every replaceable block.
 """
 
@@ -39,7 +39,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Behavioural lane: committed stable fixture (fixed owner→display examples).
 STABLE = stable_inventory_path()
 # Live-contract lane: the repository's reviewed inventory.
-CANONICAL = REPO_ROOT / "docker-constructor.toml"
+CANONICAL = REPO_ROOT / "jigbox.toml"
 
 # Owner path → visual display path (leading ``build.stages.``/``runtime.``
 # stripped exactly once).

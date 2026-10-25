@@ -75,7 +75,7 @@ READER_FAILURE_DETAIL_BYTES = 4 * 1024
 #: Maximum number of queued chunks awaiting sink delivery.
 SINK_QUEUE_CAPACITY = 64
 
-#: Supported maximum duration of one constructor-owned sink invocation.
+#: Supported maximum duration of one Jigbox-owned sink invocation.
 SINK_CALLBACK_BUDGET_SECONDS = 0.100
 
 #: Supported maximum total dispatcher draining after reader completion.
@@ -849,7 +849,7 @@ class StreamChunk:
 
 
 class DiagnosticSink(Protocol):
-    """Constructor-owned prompt-returning diagnostic callback."""
+    """Jigbox-owned prompt-returning diagnostic callback."""
 
     def __call__(self, chunk: StreamChunk) -> None:
         """Handle one redacted chunk; return promptly (no blocking I/O)."""
@@ -1164,7 +1164,7 @@ class SinkDispatcher:
     A sink callback that returns later than the callback budget is a
     sink-contract failure and disables further live delivery.  A callback
     that never returns is unsupported: Python cannot safely cancel a running
-    callback thread, so Constructor does not promise lifecycle cleanup for
+    callback thread, so Jigbox does not promise lifecycle cleanup for
     an arbitrary indefinitely blocking callback.
     """
 

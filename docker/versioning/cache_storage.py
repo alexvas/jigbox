@@ -7,7 +7,7 @@ The module provides two separate layers:
    no filesystem reads or mutations and no implicit CWD dependence.
 2. Filesystem validation and hardening (``prepare_default_root``,
    ``prepare_local_root``, and ``open_private_entry``).  These create
-   missing constructor-owned directories with ``0700`` and secure
+   missing Jigbox-owned directories with ``0700`` and secure
    existing invoking-user-owned directories to ``0700`` using no-follow,
    descriptor-relative operations.  They reject symlinks, non-directory
    entries, foreign ownership, and unsecurable paths with path-specific
@@ -47,7 +47,7 @@ from docker.filesystem.operations import DescriptorOps, PosixDescriptorOps
 from .errors import InventoryError
 from .model import LocalCacheConfig
 
-_CACHE_ROOT_NAME = "docker-constructor"
+_CACHE_ROOT_NAME = "jigbox"
 _VERSIONING_CHILD = Path("versioning")
 _RUNTIME_ARTIFACTS_BLOBS_CHILD = Path("runtime-artifacts") / "blobs"
 
@@ -71,11 +71,11 @@ def _normalize(path: str | Path) -> Path:
 
 
 def resolve_default_root(xdg_cache_home: str | None, *, home: Path) -> Path:
-    """Return the default constructor cache root.
+    """Return the default Jigbox cache root.
 
-    Uses ``${XDG_CACHE_HOME}/docker-constructor`` only when
+    Uses ``${XDG_CACHE_HOME}/jigbox`` only when
     ``XDG_CACHE_HOME`` is non-empty and absolute; otherwise falls back to
-    ``~/.cache/docker-constructor`` under *home*.
+    ``~/.cache/jigbox`` under *home*.
     """
     if xdg_cache_home and os.path.isabs(xdg_cache_home):
         return _normalize(xdg_cache_home) / _CACHE_ROOT_NAME
@@ -115,7 +115,7 @@ def resolve_local_root(
     if xdg_root is not None and root == xdg_root:
         raise CacheStorageError(
             "local.cache.dir equals XDG_CACHE_HOME; choose a dedicated child "
-            f"directory such as {xdg_root / 'docker-constructor-custom'}"
+            f"directory such as {xdg_root / 'jigbox-custom'}"
         )
 
     if root == home_root:
@@ -423,7 +423,7 @@ def _map_write_directory_error(
     if exc.stage == _STAGE_OPEN and _errno_of(exc) == errno.ENOENT:
         return CacheStorageError(
             f"cache directory {directory} does not exist; prepare the "
-            "constructor cache root before writing cache entries"
+            "Jigbox cache root before writing cache entries"
         )
     return _entry_error(directory, exc)
 
@@ -519,7 +519,7 @@ def _open_directory_for_write(
     if mode != 0o700:
         primary = CacheStorageError(
             f"cache directory {directory} is not private (mode "
-            f"{mode:04o}); the constructor "
+            f"{mode:04o}); the Jigbox "
             "cache directory must be mode 0700 and owned by the "
             "invoking user"
         )
@@ -738,7 +738,7 @@ def resolve_effective_root(
 
 
 def prepare_resolved_root(root: Path, *, ops: DescriptorOps | None = None) -> Path:
-    """Harden a previously resolved dedicated constructor cache root."""
+    """Harden a previously resolved dedicated Jigbox cache root."""
     _harden_tree(_resolve_ops(ops), root)
     return root
 
@@ -762,13 +762,13 @@ def prepare_default_root(
     home: Path,
     ops: DescriptorOps | None = None,
 ) -> Path:
-    """Resolve and harden the default constructor cache root.
+    """Resolve and harden the default Jigbox cache root.
 
     For a non-empty absolute ``XDG_CACHE_HOME`` a missing XDG directory
     is created with ``0700``, an existing one must be a writable
     directory (its mode is never changed), and a non-directory,
     symlinked, or unwritable XDG path fails without fallback.  Empty or
-    non-absolute XDG values use ``~/.cache/docker-constructor`` under
+    non-absolute XDG values use ``~/.cache/jigbox`` under
     *home*.
     """
     descriptor_ops = _resolve_ops(ops)

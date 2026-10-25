@@ -39,11 +39,11 @@ class DockerCancellationEvidenceScriptTests(unittest.TestCase):
             script.filters(123, "unique-operation"),
             [
                 "--filter",
-                "label=io.docker-constructor.managed=true",
+                "label=io.jigbox.managed=true",
                 "--filter",
-                "label=io.docker-constructor.controller-pid=123",
+                "label=io.jigbox.controller-pid=123",
                 "--filter",
-                "label=io.docker-constructor.operation-id=unique-operation",
+                "label=io.jigbox.operation-id=unique-operation",
             ],
         )
 

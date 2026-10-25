@@ -160,9 +160,7 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.address = os.environ["BOUND_PI_PHASE6_HOST_ACCESS_ADDRESS"]
         projection = resolve_build_projection(
-            load_inventory(
-                Path(__file__).resolve().parents[1] / "docker-constructor.toml"
-            ).build,
+            load_inventory(Path(__file__).resolve().parents[1] / "jigbox.toml").build,
             {},
             platform="linux-amd64",
         )
@@ -251,10 +249,10 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
             inspected.returncode, 0, f"orphan assembler container: {name}"
         )
 
-    def _constructor_repo(self) -> Path:
-        repo = self.root / "constructor"
+    def _jigbox_repo(self) -> Path:
+        repo = self.root / "jigbox"
         repo.mkdir(exist_ok=True)
-        source = Path(__file__).resolve().parents[1] / "docker-constructor.toml"
+        source = Path(__file__).resolve().parents[1] / "jigbox.toml"
         inventory_text = source.read_text()
         fixture_digests = iter(
             hashlib.sha256(name.encode()).hexdigest()
@@ -268,18 +266,18 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
         )
         if replacements != 4:
             raise AssertionError("expected four selected artifact SHA-256 fields")
-        (repo / "docker-constructor.toml").write_text(inventory_text)
+        (repo / "jigbox.toml").write_text(inventory_text)
         bundle = repo / ".docker-local" / "corporate-ca-bundle.crt"
         bundle.parent.mkdir()
         shutil.copyfile(self.proxy.ca, bundle)
-        (repo / "docker-constructor.local.toml").write_text(
-            f'[cache]\ndir = "{self.root / "constructor-cache"}"\n'
+        (repo / "jigbox.local.toml").write_text(
+            f'[cache]\ndir = "{self.root / "jigbox-cache"}"\n'
             f'[network.proxy]\nurl = "{self.proxy.proxy_url(self.address)}"\n'
             "[corporate-trust]\nenabled = true\n"
         )
         return repo
 
-    def _constructor_build(
+    def _jigbox_build(
         self,
         repo: Path,
         events: list[object],
@@ -342,7 +340,7 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
         self._container_name(assembler=current_assembler)
         return orchestrate_build(
             BuildRequest(
-                inventory_path=str(repo / "docker-constructor.toml"),
+                inventory_path=str(repo / "jigbox.toml"),
                 repo_root=str(repo),
                 context=str(repo),
                 tag=tag,
@@ -354,13 +352,11 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
                 _transport_factory=lambda _policy: ReleaseTransport(),
                 _materialize_artifacts=lambda *_args, **_kwargs: tuple(paths),
                 _named_context_supported=lambda: True,
-                project_root=Path(str(repo / "docker-constructor.toml"))
-                .resolve()
-                .parent,
+                project_root=Path(str(repo / "jigbox.toml")).resolve().parent,
             )
         )
 
-    def test_constructor_cold_and_warm_build_preserve_progress_and_final_image(self):
+    def test_jigbox_cold_and_warm_build_preserve_progress_and_final_image(self):
         import subprocess
 
         class MainBuild:
@@ -374,11 +370,11 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
                     argv, completed.returncode, completed.stdout, completed.stderr
                 )
 
-        repo = self._constructor_repo()
+        repo = self._jigbox_repo()
         (repo / "Dockerfile.phase6").write_text(
             "ARG NODE_BASE_IMAGE\n"
             "FROM ${NODE_BASE_IMAGE} AS runtime\n"
-            "COPY --from=constructor-artifacts derived-environments/pi/opt/pi /opt/pi\n"
+            "COPY --from=jigbox-artifacts derived-environments/pi/opt/pi /opt/pi\n"
             'CMD ["/opt/pi/bin/pi"]\n'
         )
         tag = "dc-phase6-final-" + os.environ.get("BOUND_PI_PHASE6_RUN_ID", "local")
@@ -393,7 +389,7 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
         tracemalloc.start()
         before, _peak = tracemalloc.get_traced_memory()
         phase6_dockerfile = str((repo / "Dockerfile.phase6").resolve())
-        cold = self._constructor_build(
+        cold = self._jigbox_build(
             repo, cold_events, cold_runner, tag=tag, dockerfile=phase6_dockerfile
         )
         _current, peak = tracemalloc.get_traced_memory()
@@ -411,7 +407,7 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
         self.proxy.controller.select("pause")
         warm_events: list[object] = []
         warm_runner = MainBuild()
-        warm = self._constructor_build(
+        warm = self._jigbox_build(
             repo, warm_events, warm_runner, tag=tag, dockerfile=phase6_dockerfile
         )
         self.assertEqual(warm.exit_kind, ExitKind.SUCCESS, warm.message)
@@ -420,8 +416,8 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
 
         def normalized_build_call(call):
             return tuple(
-                "constructor-artifacts=<ephemeral-snapshot>"
-                if argument.startswith("constructor-artifacts=")
+                "jigbox-artifacts=<ephemeral-snapshot>"
+                if argument.startswith("jigbox-artifacts=")
                 else argument
                 for argument in call
             )
@@ -439,11 +435,11 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
         self.assertEqual(runtime.returncode, 0, runtime.stderr)
         self.assertEqual(runtime.stdout, "phase6-pi\n")
 
-        # Feed the real constructor result through the production facade's JSON
+        # Feed the real Jigbox result through the production facade's JSON
         # renderer. No host event sink is created and stdout is exactly one
         # parseable document with no lifecycle/diagnostic contamination.
         import docker.versioning.build_orchestration as build_orchestration
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         stdout = io.StringIO()
         with (
@@ -452,7 +448,7 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
             ),
             contextlib.redirect_stdout(stdout),
         ):
-            rc = constructor_cli.main(
+            rc = jigbox_cli.main(
                 (
                     "--output",
                     "json",
@@ -528,27 +524,27 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
                 def run(inner_self, _argv):
                     raise AssertionError("main Docker build must not run")
 
-            repo = self._constructor_repo()
-            constructor_events: list[object] = []
-            constructor_result = self._constructor_build(
+            repo = self._jigbox_repo()
+            jigbox_events: list[object] = []
+            jigbox_result = self._jigbox_build(
                 repo,
-                constructor_events,
+                jigbox_events,
                 NoMainBuild(),
             )
         self.proxy.controller.release.set()
         self.assertLess(elapsed, 10)
         # npm request/retry exhaustion is intentionally mapped through the
-        # existing generic nonzero-exit reason; only the constructor-owned
+        # existing generic nonzero-exit reason; only the Jigbox-owned
         # outer deadline receives timeout-specific classification.
         self.assertEqual(raised.exception.reason, "npm_exit_nonzero")
         self.assertNotIn("network", raised.exception.reason)
-        self.assertEqual(constructor_result.exit_kind, ExitKind.OPERATIONAL)
+        self.assertEqual(jigbox_result.exit_kind, ExitKind.OPERATIONAL)
         self.assertNotIn(
             HostPhaseEvent(HostPhase.DOCKER_TRANSITION, HostPhaseState.STARTED),
-            constructor_events,
+            jigbox_events,
         )
         self.assertLessEqual(
-            len((constructor_result.message or "").encode()), 2 * 64 * 1024 + 8192
+            len((jigbox_result.message or "").encode()), 2 * 64 * 1024 + 8192
         )
         self.assertLessEqual(
             len(raised.exception.detail.encode()), 2 * 64 * 1024 + 4096
@@ -682,7 +678,7 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
             )
         self._assert_container_absent(assembler=assembler)
 
-    def test_constructor_build_interruption_cleans_up_and_retry_succeeds(self):
+    def test_jigbox_build_interruption_cleans_up_and_retry_succeeds(self):
         class DownloadThenStall(DockerRunExecutor):
             def run_streaming(inner_self, argv, **kwargs):
                 script = argv[-1].replace("exec npm ci", "npm ci") + "\nsleep 60\n"
@@ -709,14 +705,14 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
                 inner_self.calls += 1
                 return ProcessResult(argv, 0, "retry-image-ok", "")
 
-        repo = self._constructor_repo()
+        repo = self._jigbox_repo()
         events: list[object] = []
         main = NoMainBuild()
         timer = threading.Timer(1.0, os.kill, args=(os.getpid(), signal.SIGINT))
         timer.start()
         try:
             with self.assertRaises(KeyboardInterrupt):
-                self._constructor_build(
+                self._jigbox_build(
                     repo,
                     events,
                     main,
@@ -733,12 +729,12 @@ class TestDockerBackedRegistryAcceptance(unittest.TestCase):
             HostPhaseEvent(HostPhase.DOCKER_TRANSITION, HostPhaseState.STARTED),
             events,
         )
-        self.assertEqual([], list((self.root / "constructor-cache").rglob("staging/*")))
+        self.assertEqual([], list((self.root / "jigbox-cache").rglob("staging/*")))
         self._assert_container_absent()
 
         retry_main = SuccessfulMainBuild()
         retry_events: list[object] = []
-        retry = self._constructor_build(repo, retry_events, retry_main)
+        retry = self._jigbox_build(repo, retry_events, retry_main)
         self.assertEqual(retry.exit_kind, ExitKind.SUCCESS, retry.message)
         self.assertEqual(retry_main.calls, 1)
         self.assertIn(

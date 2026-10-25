@@ -13,13 +13,13 @@ import pytest
 
 _PRIVILEGE_REASON = "an existing 'docker-dev' account is required"
 PRIVILEGE_SKIPS = {
-    "tests/test_constructor_build_snapshot.py::TestArtifactSnapshot::"
+    "tests/test_jigbox_build_snapshot.py::TestArtifactSnapshot::"
     "test_foreign_owner_hard_link_is_rejected_without_adoption": _PRIVILEGE_REASON,
-    "tests/test_constructor_build_snapshot.py::TwoBuildOwnershipMaintenanceRegression::"
+    "tests/test_jigbox_build_snapshot.py::TwoBuildOwnershipMaintenanceRegression::"
     "test_two_builds_reuse_blobs_after_project_ownership_maintenance": _PRIVILEGE_REASON,
-    "tests/test_constructor_build_cache_permissions.py::ConstructorProjectForeignOwnership::"
-    "test_foreign_owned_constructor_project_keeps_external_state_private": _PRIVILEGE_REASON,
-    "tests/test_constructor_phase4_named_context.py::TestPhase4Lifecycle::"
+    "tests/test_jigbox_build_cache_permissions.py::JigboxProjectForeignOwnership::"
+    "test_foreign_owned_jigbox_project_keeps_external_state_private": _PRIVILEGE_REASON,
+    "tests/test_jigbox_phase4_named_context.py::TestPhase4Lifecycle::"
     "test_differing_uid_cannot_traverse_private_snapshot": "sudo runuser -u nobody unavailable: [Errno 2] No such file or directory: 'sudo'",
 }
 _REGISTRY = (
@@ -27,12 +27,12 @@ _REGISTRY = (
     "TestDockerBackedRegistryAcceptance::"
 )
 _REGISTRY_TESTS = (
-    "test_constructor_cold_and_warm_build_preserve_progress_and_final_image",
+    "test_jigbox_cold_and_warm_build_preserve_progress_and_final_image",
     "test_cold_then_network_blocked_warm_reuses_verified_publication",
     "test_stalled_request_fails_finitely_without_network_classification",
     "test_large_registry_failure_uses_bounded_redacted_production_diagnostics",
     "test_partial_download_preserves_opaque_cache_and_retry_succeeds",
-    "test_constructor_build_interruption_cleans_up_and_retry_succeeds",
+    "test_jigbox_build_interruption_cleans_up_and_retry_succeeds",
     "test_interruption_preserves_prior_output_and_cache_then_retry_succeeds",
 )
 OPT_IN_SKIPS = {

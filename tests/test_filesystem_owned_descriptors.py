@@ -37,7 +37,7 @@ _FORBIDDEN_DOMAIN_MODULES = (
     "docker.transactions",
     "docker.npm_environment",
     "docker.versioning",
-    "docker.constructor_cli",
+    "docker.jigbox_cli",
     "docker.launcher",
 )
 _FORBIDDEN_AUTHORITY = (

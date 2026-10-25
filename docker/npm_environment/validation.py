@@ -1,6 +1,6 @@
 """Independent post-install validation of assembled npm trees.
 
-After the container exits successfully, Constructor must not trust npm's
+After the container exits successfully, Jigbox must not trust npm's
 exit code.  ``validate_assembled_tree`` re-checks the assembled filesystem
 against the validated lock closure:
 

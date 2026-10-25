@@ -133,7 +133,7 @@ class CreateArtifactSnapshotOwnershipTests(_SnapshotCase):
             snapshot = create_artifact_snapshot(
                 (item for item, _ in pairs),
                 (blob for _, blob in pairs),
-                constructor_project_root=self.root,
+                jigbox_project_root=self.root,
             )
         rec.assert_terminal_and_at_most_once(self)
         # four source owners plus the staging-directory owner
@@ -150,6 +150,6 @@ class CreateArtifactSnapshotOwnershipTests(_SnapshotCase):
                 create_artifact_snapshot(
                     (item for item, _ in pairs),
                     (blob for _, blob in pairs),
-                    constructor_project_root=self.root,
+                    jigbox_project_root=self.root,
                 )
         rec.assert_terminal_and_at_most_once(self)

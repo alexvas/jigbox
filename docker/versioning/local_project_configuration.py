@@ -1,7 +1,7 @@
 """Aggregate owner for the host-side local configuration companion.
 
-Resolves the single fixed ``docker-constructor.local.toml`` companion for the
-selected constructor project, routes it through the shared
+Resolves the single fixed ``jigbox.local.toml`` companion for the
+selected Jigbox project, routes it through the shared
 :mod:`~docker.versioning.configuration_document_validation` boundary exactly
 once per transaction, and composes the five closed domain-owned tables into an
 immutable :class:`~docker.versioning.model.LocalConfig` aggregate.
@@ -43,7 +43,7 @@ from .errors import InventoryError
 from .host_access import parse_local_host_access
 from .model import LocalConfig
 
-LOCAL_COMPANION_BASENAME = "docker-constructor.local.toml"
+LOCAL_COMPANION_BASENAME = "jigbox.local.toml"
 """The one fixed machine-local companion basename."""
 
 

@@ -524,7 +524,7 @@ class IsolatedImportMatrixTests(unittest.TestCase):
         matrix["docker.versioning.cache_storage"].append("docker.transactions.locking")
         matrix["docker.transactions.cleanup"].append("docker.versioning.model")
         matrix["docker.npm_environment.storage"] = sorted(
-            _NPM_PACKAGE_IMPORT_BASELINE | {"docker.constructor_cli"}
+            _NPM_PACKAGE_IMPORT_BASELINE | {"docker.jigbox_cli"}
         )
         violations = _runtime_violations(matrix)
         self.assertTrue(

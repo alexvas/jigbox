@@ -31,7 +31,7 @@ _FORBIDDEN_IMPORT_PREFIXES = (
     "docker.npm_environment",
     "docker.versioning",
 )
-_FORBIDDEN_MODULES = frozenset({"docker.constructor_cli", "docker.launcher"})
+_FORBIDDEN_MODULES = frozenset({"docker.jigbox_cli", "docker.launcher"})
 _AGGREGATE_NAMES = (
     "CleanupFailures",
     "attach_secondary",

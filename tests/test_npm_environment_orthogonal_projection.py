@@ -283,7 +283,7 @@ def test_domain_interruption_needs_no_generic_snapshot(monkeypatch, method, inte
             )
     assert caught.value is interrupt and not hasattr(interrupt, "process_result")
     if method == "streaming":
-        from docker.constructor_cli import _interruption_host_failure
+        from docker.jigbox_cli import _interruption_host_failure
 
         retained = getattr(interrupt, RETAINED_CAPTURE_ATTR)
         assert retained.stdout_tail == REDACTED and retained.stderr_tail == "stderr"

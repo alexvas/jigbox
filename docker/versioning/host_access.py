@@ -1,7 +1,7 @@
 """Runtime host-access ownership for machine-local ``[host-access]`` state.
 
 This is the domain owner for the ``[host-access]`` table in the host-only
-``docker-constructor.local.toml`` companion. It owns the table's accepted
+``jigbox.local.toml`` companion. It owns the table's accepted
 fields, defaults, types, and semantic validation (IPv4/IPv6 address form and
 the reviewed ``docker-gateway`` mode exception) and returns the immutable
 :class:`~docker.versioning.model.LocalHostAccess` state consumed by runtime

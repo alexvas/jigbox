@@ -36,8 +36,8 @@ from tests.test_transactions_phase6_effective_projection import (
     _ProjectionCase,
 )
 
-_INVENTORY = Path(__file__).resolve().parents[1] / "docker-constructor.toml"
-_DESTINATION = "docker-constructor.build.effective.toml"
+_INVENTORY = Path(__file__).resolve().parents[1] / "jigbox.toml"
+_DESTINATION = "jigbox.build.effective.toml"
 
 
 class ValidateEffectiveDestinationOwnershipTests(unittest.TestCase):

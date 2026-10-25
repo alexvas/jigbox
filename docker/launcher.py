@@ -1,5 +1,5 @@
 """Project launcher — workspace selection, pi-N allocation, and
-run-vector assembly for ``docker-constructor.py run``.
+run-vector assembly for ``jigbox.py run``.
 
 This module owns:
   - :class:`WorkspaceSelection` — resolved workspace paths ready for rendering
@@ -371,10 +371,10 @@ class RunRequest:
     """
 
     inventory_path: str
-    """Path to ``docker-constructor.toml``."""
+    """Path to ``jigbox.toml``."""
 
     image: str
-    """Canonical image to run (e.g. ``pi-cli-pi:latest``)."""
+    """Canonical image to run (e.g. ``jigbox:latest``)."""
 
     selection: WorkspaceSelection
     """Resolved workspace selection from :func:`resolve_workspace_selection`."""
@@ -390,7 +390,7 @@ class RunRequest:
     """
 
     project_root: str | None = None
-    """Selected constructor-project root owning companions and ``.docker-local``."""
+    """Selected Jigbox-project root owning companions and ``.docker-local``."""
 
     overrides: Mapping[str, str] = field(
         default_factory=lambda: MappingProxyType({}),
@@ -437,8 +437,8 @@ class RunRequest:
     _artifact_tmp_root: str | None = None
     """Optional test-only runtime-artifact temporary-root injection seam."""
 
-    _constructor_cache_root: str | None = None
-    """Optional test-only external constructor project-state root."""
+    _jigbox_cache_root: str | None = None
+    """Optional test-only external Jigbox project-state root."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.overrides, MappingProxyType):
@@ -556,14 +556,14 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     )
     from docker.versioning.rendering import render_run_vector
 
-    # ── Step 1: validate constructor-project identity ───────
+    # ── Step 1: validate Jigbox-project identity ───────
     if request.project_root is None:
         return RunResult(
             exit_kind=ExitKind.CONFIG,
             message="project_root is required for generated runtime state",
         )
-    constructor_project = Path(request.project_root).resolve()
-    if Path(request.inventory_path).resolve().parent != constructor_project:
+    jigbox_project = Path(request.project_root).resolve()
+    if Path(request.inventory_path).resolve().parent != jigbox_project:
         return RunResult(
             exit_kind=ExitKind.CONFIG,
             message="project_root must contain the selected inventory",
@@ -614,8 +614,8 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     proxy_no_proxy = local_corporate.network_proxy.no_proxy
 
     # All persistent runtime-artifact state lives beneath the shared,
-    # secured constructor cache root; projections and evidence use the
-    # selected constructor project's external generated-state namespace.
+    # secured Jigbox cache root; projections and evidence use the
+    # selected Jigbox project's external generated-state namespace.
     from docker.versioning.cache_storage import (
         prepare_resolved_root,
         resolve_effective_root,
@@ -633,8 +633,8 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     )
     try:
         resolved_cache_root = (
-            Path(request._constructor_cache_root)
-            if request._constructor_cache_root is not None
+            Path(request._jigbox_cache_root)
+            if request._jigbox_cache_root is not None
             else resolve_effective_root(
                 local_cache_dir,
                 xdg_cache_home=xdg_cache_home,
@@ -663,14 +663,14 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     if request.dry_run:
         try:
             project_state = resolve_project_state(
-                constructor_project,
+                jigbox_project,
                 cache_root=resolved_cache_root,
                 create=False,
             )
         except Exception as exc:
             return RunResult(
                 exit_kind=ExitKind.CONFIG,
-                message=f"Failed to resolve constructor project state: {exc}",
+                message=f"Failed to resolve Jigbox project state: {exc}",
             )
     runtime_projection_root = str(project_state.runtime_root) if project_state else ""
 
@@ -757,7 +757,7 @@ def orchestrate_run(request: RunRequest) -> RunResult:
                     misses.append(artifact_id)
             # Render a dummy projection for display purposes only.
             # No file is ever created.
-            projection_container_path = "/run/pi-cli/docker-constructor.runtime.toml"
+            projection_container_path = "/run/jigbox/jigbox.runtime.toml"
             render_inputs = RunRenderInputs(
                 image=request.image,
                 container_name="pi-N",
@@ -799,7 +799,7 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     # ── Step 3b: materialize unique selected artifacts ─────
     try:
         project_state = resolve_project_state(
-            constructor_project,
+            jigbox_project,
             cache_root=prepare_resolved_root(resolved_cache_root),
             create=True,
         )
@@ -807,7 +807,7 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     except Exception as exc:
         return RunResult(
             exit_kind=ExitKind.CONFIG,
-            message=f"Failed to resolve constructor project state: {exc}",
+            message=f"Failed to resolve Jigbox project state: {exc}",
         )
     # selected_artifacts from resolve_runtime already deduplicates by
     # integrity.  Each entry in the projection retains its independent
@@ -874,13 +874,13 @@ def orchestrate_run(request: RunRequest) -> RunResult:
     factory = request._create_projection
     if factory is None:
         # The real factory generates a unique non-existent path inside the
-        # selected constructor project's external runtime namespace. Do NOT
+        # selected Jigbox project's external runtime namespace. Do NOT
         # pre-create a file — create_runtime_projection uses atomic hard-link
         # promotion with no-clobber semantics.
         def _real_factory(
             projection: EffectiveRuntimeProjection, *, parent_dir: str
         ) -> RuntimeProjectionHandle:
-            # Keep generated projections in the selected constructor project's
+            # Keep generated projections in the selected Jigbox project's
             # external namespace even when persistent cache roots are redirected.
             # Supply a unique non-existent path for atomic no-clobber publish.
             import uuid
@@ -912,7 +912,7 @@ def orchestrate_run(request: RunRequest) -> RunResult:
             # Capture projection identity
             projection_path = getattr(handle, "path", None)
             projection_hash = getattr(handle, "content_hash", None)
-            projection_container_path = "/run/pi-cli/docker-constructor.runtime.toml"
+            projection_container_path = "/run/jigbox/jigbox.runtime.toml"
 
             # ── Step 5: allocate pi-N ────────────────────────
             try:

@@ -1,9 +1,9 @@
-"""Production build-context confinement for host-only constructor documents.
+"""Production build-context confinement for host-only Jigbox documents.
 
 Docker transmits everything under the selected build context to the daemon
 unless an applicable ``.dockerignore`` excludes it.  The reviewed
-``docker-constructor.toml`` and its fixed machine-local companion
-``docker-constructor.local.toml`` are host-only inputs and must never enter a
+``jigbox.toml`` and its fixed machine-local companion
+``jigbox.local.toml`` are host-only inputs and must never enter a
 build context, regardless of where the selected project lives or which context
 the caller chooses. The selected project's entire ``docs/verification`` tree
 is ephemeral host-only state, independent of change names or payload filenames.
@@ -28,7 +28,7 @@ This module owns that enforcement.  It:
   ignore file Docker associates with it, so forced exclusions cannot be negated
   by later project rules.
 
-The generated files live only in private constructor transaction state and are
+The generated files live only in private Jigbox transaction state and are
 never written into the selected project.
 """
 
@@ -49,7 +49,7 @@ from .local_project_configuration import resolve_local_companion_path
 
 
 class ConfinementError(VersionConfigError):
-    """Host-only constructor documents cannot be safely confined."""
+    """Host-only Jigbox documents cannot be safely confined."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +326,7 @@ def confinement_ignore_rules(confinement: BuildContextConfinement) -> tuple[str,
 
     The forced exclusions are appended last so that Docker's last-match-wins
     semantics make them immune to earlier user negation patterns such as
-    ``!docker-constructor.local.toml``. Forced paths are validated as literal
+    ``!jigbox.local.toml``. Forced paths are validated as literal
     rules, never interpolated as untrusted comment/negation/glob syntax.
     Planning performs the same check before any build effects; materialization
     also validates constructed plans before allocating output state.

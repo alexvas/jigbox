@@ -140,13 +140,13 @@
   ],
   "files_scanned": [
     "docker/_owned_file.py",
-    "docker/constructor_cli.py",
-    "docker/docker-constructor.py",
     "docker/filesystem/__init__.py",
     "docker/filesystem/cleanup.py",
     "docker/filesystem/descriptors.py",
     "docker/filesystem/operations.py",
     "docker/filesystem/streams.py",
+    "docker/jigbox.py",
+    "docker/jigbox_cli.py",
     "docker/launcher.py",
     "docker/networking.py",
     "docker/npm_environment/__init__.py",
@@ -198,7 +198,6 @@
     "docker/versioning/cache_storage.py",
     "docker/versioning/configuration_document_validation.py",
     "docker/versioning/constraints.py",
-    "docker/versioning/constructor_project.py",
     "docker/versioning/corporate_network.py",
     "docker/versioning/diagnostic_coordinator.py",
     "docker/versioning/diagnostic_identity.py",
@@ -217,6 +216,7 @@
     "docker/versioning/immutable.py",
     "docker/versioning/integrity.py",
     "docker/versioning/inventory.py",
+    "docker/versioning/jigbox_project.py",
     "docker/versioning/local_project_configuration.py",
     "docker/versioning/logical_resource.py",
     "docker/versioning/model.py",
@@ -252,82 +252,6 @@
       "docker.filesystem.streams"
     ],
     [
-      "docker.constructor_cli",
-      "docker.launcher"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.networking"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.npm_environment.streaming"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.tui"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.build_orchestration"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.cache_storage"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.constructor_project"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.dispatch_types"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.evidence"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.host_presentation"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.host_progress"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.immutable"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.inventory"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.model"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.project_state"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.readonly_service"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.runtime_verification"
-    ],
-    [
-      "docker.constructor_cli",
-      "docker.versioning.verification"
-    ],
-    [
-      "docker.docker-constructor",
-      "docker.constructor_cli"
-    ],
-    [
       "docker.filesystem.descriptors",
       "docker.filesystem.cleanup"
     ],
@@ -338,6 +262,82 @@
     [
       "docker.filesystem.streams",
       "docker.filesystem.cleanup"
+    ],
+    [
+      "docker.jigbox",
+      "docker.jigbox_cli"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.launcher"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.networking"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.npm_environment.streaming"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.tui"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.build_orchestration"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.cache_storage"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.dispatch_types"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.evidence"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.host_presentation"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.host_progress"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.immutable"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.inventory"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.jigbox_project"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.model"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.project_state"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.readonly_service"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.runtime_verification"
+    ],
+    [
+      "docker.jigbox_cli",
+      "docker.versioning.verification"
     ],
     [
       "docker.launcher",
@@ -2132,20 +2132,20 @@
   },
   "source_ast_sha256": {
     "docker/_owned_file.py": "a1cb7ed0c7d5b866982dd67eb6c502c7eb36010ccb7c91d315b4d4dc04519ad7",
-    "docker/constructor_cli.py": "8a27011ead1852080999c7bbbe38e0209b938653d58059dd5690b80079bfa152",
-    "docker/docker-constructor.py": "0ca21e0aefc8977427e91432fed13bfbade25c68fd6851168dd565fda34663fd",
     "docker/filesystem/__init__.py": "ad2e13b69c4fc1fda46413f740f426fc1793cfc6d6da8d226ba619f1aef48be7",
-    "docker/filesystem/cleanup.py": "2d1eba3403fdf1d4f162ba392444c8d449498bb6bcbf3a7bb5a1960bd4a39e4a",
+    "docker/filesystem/cleanup.py": "be8ae083ef323c8abe8402e56cbfe9e83f51839c073ce7c1f6ae962ccf20a819",
     "docker/filesystem/descriptors.py": "9d8d2e043677cbc5d835af1a3e97ee09c19543b9f012ced2795a9c89ff5f85f3",
     "docker/filesystem/operations.py": "c9dca358fe72033e621ec1d1a646164d6890caf1ab6efd2fb10cc88fe5fc983d",
     "docker/filesystem/streams.py": "f1645dd08320df45b855f0e82333a4cd516c939de18492d70d230908f16c8c0e",
-    "docker/launcher.py": "f516ed74243cd978dc199d3aa28151c6cd0bb9858e6d766d2b6b108d88e52b52",
-    "docker/networking.py": "251772f02e91c74d2621d42a0bc9ddd448fc8aead2c0dd5157db23a4cb1382da",
+    "docker/jigbox.py": "ebd0552a55bb3ca87764b0fe5ec61772e973843878ad5c2de99fa2a39588e10b",
+    "docker/jigbox_cli.py": "fd4d7df402d90693d19656317a69d36943ba64cebcc44759f5efa8e0d36cd50e",
+    "docker/launcher.py": "cc0365e250616e3148480bb09aae1e7429ba71004a5810b4b046f8e0c0420359",
+    "docker/networking.py": "df713cf6a44773e9caf6a5a32dcc7a3f4bb33b94fe9f116422afff2fdae10e3e",
     "docker/npm_environment/__init__.py": "563c7730ddaf7e3be261f7f6f6d6c838076caeb85cb2469de3c7aa55f8a152bf",
     "docker/npm_environment/assembler.py": "13149d69c4f731b41d2e4317f0d5009ed7b491018f412cd814dafb34d39edb66",
-    "docker/npm_environment/errors.py": "fe56e8d7f64bc4cbd8717d186b6ad71254ca67ff676fc1b2cb9bf42c252fd890",
+    "docker/npm_environment/errors.py": "94450618d48e744cfbc8e016fc7c09f08255e34ad4613367679db1c45a34bf1c",
     "docker/npm_environment/evidence.py": "23616e6e48a1a137194ef23d39f89dfa312d8e406b78edaa5e34e495f6482308",
-    "docker/npm_environment/execution.py": "14a89cef97c2167d909869fe252e0192527be7674dfef66a2d044470c93ac249",
+    "docker/npm_environment/execution.py": "17d039b86ee61ac53aed1d0c02e3a917ed39848c341b3c8d3cf45adf2641f7ad",
     "docker/npm_environment/identity.py": "5f561bfaccb5c4227754d35c3c108554b6f2bbffaff2bf5e1bed5ca8832dd2d4",
     "docker/npm_environment/image_ref.py": "80c521580a9f11172bd22d776d760210c25aca40198547b1326eed004cef3db6",
     "docker/npm_environment/lifecycle.py": "781f3cf4f476393b3a630214fa1effa7241a490597947bb016e366885877da39",
@@ -2158,12 +2158,12 @@
     "docker/npm_environment/run_vector.py": "6a65b6004e6e5cd5354651c9db893430cc8bca2fb69ae3c0fa958fac1cdf2907",
     "docker/npm_environment/semver_range.py": "9864baa7cef1675f5ae62b3b4bca81a208873dc09b750145a3430a56c45381a8",
     "docker/npm_environment/smoke.py": "9887d6b143c123c08ac85fcd6e39bc74cfbfc6059ead4ee449cf7f58cba6adf5",
-    "docker/npm_environment/storage.py": "24459842ce49ea794650b820848c9a23f836d647a2b145bf0277bc710e41c49f",
-    "docker/npm_environment/streaming.py": "d37378d9d6bd20e88bdad5c958daef850683e33f58f67be4f674021146c7ac18",
+    "docker/npm_environment/storage.py": "b012641709e4eb26c796a762e13c337516cd1b1a62494809b432b291962d59df",
+    "docker/npm_environment/streaming.py": "87b9713d0c40d4202f6a02c0f790e34cf793fcf259f2d44672b9880111d07205",
     "docker/npm_environment/tree.py": "db363296c0bf84846b612d467eca17d5f1b01d5c2c8cd53964ec825e4cf3901b",
-    "docker/npm_environment/validation.py": "676494d2c303c0dd1313c2322fde9fecad6efeec4b4d6a752b26fff47b725aca",
+    "docker/npm_environment/validation.py": "1362e7aa14c8781bf846537e2450386cc4b992cfb96b5f3d1061f83d2355e915",
     "docker/process.py": "3d4da6f35f08d5216d3ca40896fcfcc81d09a90f19d008b6f798acd7f0af3fcc",
-    "docker/runtime_installer.py": "1a8a99afb959a9be7758667f36d844b35275c5711fe93655836edc15dac6f7ca",
+    "docker/runtime_installer.py": "72a48192ed02c4cadf516eef0ed252e62af821550398503c493508e9d614ab50",
     "docker/transactions/__init__.py": "8fe5b97b78fa671f908cb34dc223732a6dd9187bc70849ac3e84e52e01f0302a",
     "docker/transactions/capabilities.py": "584a15d9c145a2e867e8ffef6d63227c844b78b683422dbcffedbf5bea8b61bb",
     "docker/transactions/cleanup.py": "8b86a5ef355c5098e60aa1a07689b7fec37d71584c4fbefa8ce5408d6bd93112",
@@ -2172,53 +2172,53 @@
     "docker/transactions/locking.py": "2c230b6608b7def30b355c20f30329c4a8681c77e634a469866dfbede53012e2",
     "docker/transactions/posix.py": "c5b2b9a57c82fb457e260e23de5a7edc7593077b6c6eabe034eb3415d1241fda",
     "docker/transactions/regular.py": "13f20590e0d786f5a46910dd59e406a4be1e2c37070e231e4fc9fcf8a3c51fd2",
-    "docker/tui.py": "1e800611c4c6f0077bc84f13e01da95b411bc508ad8364b0fbdf2aa59adb64e1",
-    "docker/versioning/__init__.py": "536e4ac915ac77ee117a1d63cc7f072eb4bbc81a8a6a9af5f2905ecb59baa6a8",
+    "docker/tui.py": "caa5e89d7e35f471d9ea4f4a32c5b286afc497a3795c7ddbd2227c70fb3b1703",
+    "docker/versioning/__init__.py": "91005bd7c9de2f58b628e6112bf2fc5f5041a1be4fe3ac2687e080cfa18354cb",
     "docker/versioning/activity_monitor.py": "b40bddede2f51eb200a84747678c2ef09bd2f845302f98e5f9eeb34dcced6fc0",
     "docker/versioning/aho_corasick.py": "e71588544828112f9269464854f34b5ce3755b173eec8ff2acd5cf7d687c8ac9",
-    "docker/versioning/artifact_cache.py": "91a5cb3adb326698f4bf003ac82d6b067b1b65920ab0843f35a598a605c7644a",
+    "docker/versioning/artifact_cache.py": "40862002661108e5984b9ef52a0d0769926c133a9588ee7fc68416537075a85f",
     "docker/versioning/assembly_activity.py": "03f2d099868e907ae552f89e5ca5558fd6dc26f766efd18fecffc13df20fea3e",
-    "docker/versioning/build_cache.py": "5a27ddf8f9dd04914b4dbba11ea28cd1652a2f8abaa2c988479730a8b50bcdfa",
+    "docker/versioning/build_cache.py": "4984911f76f9cb4277f0ba6f5005bbd483f5571d1d4316ba4d06c29f74b69fc6",
     "docker/versioning/build_cleanup.py": "8e0cf17a3296255393b3fc4c0ef5c7bb6e77085451f256920d82c95397352427",
-    "docker/versioning/build_context_confinement.py": "3731b6d6b0cf046f5e44ba9bef57467b4e65ee006280e84a6291725a7d6c804e",
+    "docker/versioning/build_context_confinement.py": "8bf853e519697a203d5ad7f523fc1f0e26c0e9953f4830c7516541d2ae0c610b",
     "docker/versioning/build_generations.py": "1125225df67ec40e8712afc56cd70ab26ec1c8188716689aa0a27c7a5a23760a",
-    "docker/versioning/build_materialization.py": "6d34f9377a889865ae284b62c7afd7f9014ade834c6ce2ddcc9d32e03b19172e",
-    "docker/versioning/build_orchestration.py": "afae5a25741af6ed834208cbf1b8d5c3d6dc4e6c7987b5f7a55ae9190cad11ba",
+    "docker/versioning/build_materialization.py": "a54055a3401a441b148f7fb02d896af6ac9ca8d750850a6d1dd0ca3bdada9b9a",
+    "docker/versioning/build_orchestration.py": "998c702cc4fed9dcdb1f1e9e6eac1f427503860b5082791c2dd3e885ee4485b4",
     "docker/versioning/build_output.py": "49a6607c125086196e61bd454990cc461f1e302ea259964e2aee00f7b3c5b130",
-    "docker/versioning/build_snapshot.py": "4051c2eb1217f81df74b8468d637c97f53c092b5579b1042fc4d2e7a3034e480",
+    "docker/versioning/build_snapshot.py": "791709d0803a5929ba7b356a6926e66ebfc70c76a19c3f7e382c3279b6819db0",
     "docker/versioning/cache.py": "63fd19fd6214de848bf35dcb0f605f12b9ca8f2ff7d512814e5aa49097845b34",
-    "docker/versioning/cache_storage.py": "7e9b2de0545453baab1fd187bdb92ae4668763de826685829751ba2712fc780d",
-    "docker/versioning/configuration_document_validation.py": "3c9bec197f6da44bca822b5c262eb35eefeabf306ee9b261af4dab534e4e6295",
+    "docker/versioning/cache_storage.py": "257eb0ceebd3cef2adef825114e27d5381219a702e785ace88a4f1a8c558ae41",
+    "docker/versioning/configuration_document_validation.py": "3dedf25952bf752b1c976488f3e28b59d9ff7494768678570621ce7941014ff9",
     "docker/versioning/constraints.py": "214b10054a7e8c7906724989b991ae0e4c2abe3ed36d84648b73715403e9528f",
-    "docker/versioning/constructor_project.py": "4801c79151e8d863e789e9d2ac0931bcaae9458669f03ca3ba451d04ec6fc173",
-    "docker/versioning/corporate_network.py": "6b5cabff9fa13da87472ade9785cd2399c6ea6da1a8fb9ce3be2705b4cc6a3c8",
+    "docker/versioning/corporate_network.py": "f7aca01fa73fbd2f425a04ec2b3eac17b5f38b49a4f1f34fbe98a72a98314b4e",
     "docker/versioning/diagnostic_coordinator.py": "637784e8925ffe22a1fe44e3d8b1779e6f491a097d56673391a68a41cb25fa19",
     "docker/versioning/diagnostic_identity.py": "0a204c907ef97df38987d793e1acce825d8e694ebd2184b082a7b62d45f8251b",
     "docker/versioning/diagnostic_projection.py": "ae876849fe6802b78aa7bdd437ea3c313f2b378e73b10f80ee6fe322a321c9a5",
     "docker/versioning/diagnostic_recognition.py": "6da4b36f2a40f390e454a151eefacc4750de9e7e41a4582f40cddec9c19558ef",
     "docker/versioning/diagnostic_recognizer.py": "f3e3569101f331b03370e1a5388c14cdc35d1b1a184e8b4780c117526110d947",
     "docker/versioning/digest_identity.py": "e72cdde11134faaff2f61787cfe25cef0c6294f60d11ddb7868276a1cc024c7c",
-    "docker/versioning/dispatch_types.py": "9eee891462b973a2fcd93342977689e682a818a3aa1148c68f44ef5caa07c0af",
-    "docker/versioning/effective.py": "6cf475755355c8e8abc5b195853dddc1841952cdd0f14dd825327a57728dddb9",
+    "docker/versioning/dispatch_types.py": "5f08cf9aae3cb713b4ca5d38fd3bde53600f2029c0ff19db7207d5d0fcc8d5cb",
+    "docker/versioning/effective.py": "a209851566832e88eedc8626577ba01c05846ab8437104bcb78daab9a90d643b",
     "docker/versioning/errors.py": "327eb4986c69270f87b4fd9f50897833a6174f4594f39cbcc57ea7b83bdfe23f",
     "docker/versioning/evidence.py": "48bebf6e73862989445c9fdd5e7ccdda2a75ef47d6f5c142f55e22a9df8558ce",
     "docker/versioning/fetch_identity.py": "da3354e06b0c445ad4aedd289f3843306277a8329de7f8cc9aab7b4d92ac80b8",
-    "docker/versioning/host_access.py": "b48dd5014b2c36e7d37d07e5affd5273fbb5147ee2491bc703df4b1c9b2b5f7d",
+    "docker/versioning/host_access.py": "2ca3fb363687e4896d788b38bcad92e7719f4db3ca31c2e5768d933ad725ef71",
     "docker/versioning/host_presentation.py": "2feaf61fbc638c864b5e3e728fcfd5a6837185e3f22a7e5d364b0094530da47a",
     "docker/versioning/host_progress.py": "6a0ea802fc331b98ef3775f71e55e78c19aa21703a908516278067412ad766c2",
     "docker/versioning/immutable.py": "0935ee7696f39ce065159ab4318057d092d9ff6bf6d52da3fd425a07285d604e",
     "docker/versioning/integrity.py": "352098cf5757dffe08f08b8bcd7f2155997aaa26a50c0f8cc1d4b28af3bc6e04",
-    "docker/versioning/inventory.py": "6e6ff218dec8f5f5d7dea75e2e5ccb3295e5cae043737da5951846330719779f",
-    "docker/versioning/local_project_configuration.py": "7831ffe44366cbd9e1df92e0abbbcf67a9b2bbf402b789967b82eff009f7516a",
+    "docker/versioning/inventory.py": "e1bc256fb1f52e5ac0050202cc4044e109d9acab5258201dfe3bb8c30dba6183",
+    "docker/versioning/jigbox_project.py": "2d12fdbdc50002af0fc473357588bc9aae7f92a19e75be61cc0f23d7521d7108",
+    "docker/versioning/local_project_configuration.py": "788bc55e506cd5d4a114fb1788e56f1f69b6ae4c4782270b8736bda0f053d612",
     "docker/versioning/logical_resource.py": "33d229aabaddb3ae4f322967faab78ea0156a86172d7c400daa08e2cf3b0311b",
-    "docker/versioning/model.py": "f58ef5299c9284e92c7744ac6f98b7e94f5cfe20db358a2da90d0b9956f5d096",
-    "docker/versioning/npm_diagnostic_stream.py": "e0b282c843a487597398b7ed980446151100ad17afafda2dc1b7188fae6b43de",
+    "docker/versioning/model.py": "d87893fab450451558cb00032101801b9bd06ae1f6a6e77d359328b34d443916",
+    "docker/versioning/npm_diagnostic_stream.py": "72a3e07b196bdb43700e452c77d1a2eaf9896e97d2e7bd75cfe1999353722a74",
     "docker/versioning/npm_fetch.py": "1e26a6481c239d31be424696f2d9429825a2b85fa15dd7ca3b08190743abfbb6",
     "docker/versioning/npm_tarball.py": "2362c4b93badb3650c202f86a4221c7395d8e0a4b01bf1d27b33b55d712c16c4",
     "docker/versioning/pi_assembly.py": "3e8c3f8c916dc73b6ab395ed00572c7e9fed569f0cea66fb47a095b652182ebf",
-    "docker/versioning/pi_consumer.py": "2f1b6f240acd402471bf369247b1dca11a40069d843c36a67961cb31b4913b75",
+    "docker/versioning/pi_consumer.py": "64f8f45a0f8b1de7c75c65d6694195f951f3e8cfc4545e0083e6523575c01ce8",
     "docker/versioning/pi_release.py": "96495cf620fff042061153d9fcd2dd62a1cfc4fb23940d89da66262836ca9730",
-    "docker/versioning/project_state.py": "aaa57bb009a7c6101185f3bd32f21161fa5a8b92a3aacd36f00ebe2188a2f1aa",
+    "docker/versioning/project_state.py": "fd5e3ae529a17eaf9bf3f31e0704cd52dda75788590aca97c3b4f5e75c799c85",
     "docker/versioning/providers/__init__.py": "2a14045afddf9176d7f2e956059d02f034cb8c12a529f5c2b1f7b3cb5e65d8bb",
     "docker/versioning/providers/base.py": "8282f79a6d1c0ee308750fb66f7151ce2b15ed92decc79e2ed3a08e1830d91ed",
     "docker/versioning/providers/docker_registry.py": "7c7bee7222ddea828d891f9502df571e643a1059165fd615e65329ead45ff07c",
@@ -2229,13 +2229,13 @@
     "docker/versioning/providers/rust.py": "66c8d08bd76d303a1ca932e44f8f0b11b7c5bfeb3d5ab232440bc01ecdc09ab6",
     "docker/versioning/providers/static_url.py": "78fdc796e977f87dba43c422495b1294f3e16702437378025b6ddd05364b5cd2",
     "docker/versioning/providers/uv_python.py": "c257249a8bbfd972d463cf5cca6c49f5bf6e1d8cb22e2a11639509585bc36e6f",
-    "docker/versioning/readonly_service.py": "f1ac0114917308e1f075db32e93e969d220615baec6eff43ed78bcd8e33d49d5",
-    "docker/versioning/rendering.py": "e14d3d6898cb952d42f320b1d9ea43f44f0b8a29a3fd1b68d87bb21947319ef1",
-    "docker/versioning/runtime_verification.py": "92f8ee490d11cbc278f938720f24f71a03d316e9fa246e032ddd467d461853b5",
+    "docker/versioning/readonly_service.py": "abab2a2ec4787843a79e253d4659e2d60d5de35b7bcba123115c44dbcbd81507",
+    "docker/versioning/rendering.py": "8b3e6b1446c5ebfdf3a5e649922580f1f6d1f6978e2f98c4fac74c0d8b962610",
+    "docker/versioning/runtime_verification.py": "22cbcf66e4265472079cf1b2db40e0023b600706f26d290710b8990577d30442",
     "docker/versioning/semver.py": "2ec2503ccb75fd8f64aa675bc83e19a1b03c49f1f5862d32ddb57e3be6f7eb2e",
-    "docker/versioning/transports.py": "817e31fdf110da67464a5faf61c6a4eb909f88d805f9fe2fed72922feec90809",
+    "docker/versioning/transports.py": "ff58f1b6ae499ac14f76205d08f161b8aff7d01536e2394fb2c1d6114b8613a6",
     "docker/versioning/updates.py": "20cfa48603ee17733b2559c0365e244cb22d0e8e86f873b72fedd77a9b2ace4a",
-    "docker/versioning/verification.py": "9fada4f7d6ae152037966d7b4f87930398ac3a4c6d72fd173441adc59c426476",
+    "docker/versioning/verification.py": "987349fafd91510773135cd5c6aa74ca60adc247fc6ad67baa9013196416055c",
     "docker/versions.py": "c60f4bb37b04d69335043ff85463448462a854d9b48598e2d8b8bf9e5ca8b590"
   }
 }

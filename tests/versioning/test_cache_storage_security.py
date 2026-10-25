@@ -8,16 +8,16 @@ never serializes HTTP entries or publishes artifact blobs.
 Filesystem API under test (added to ``cache_storage.py`` in Phase 2):
 
 * ``prepare_default_root(xdg_cache_home, *, home) -> Path`` resolves the
-  default root and hardens it plus its constructor-owned descendants.
+  default root and hardens it plus its Jigbox-owned descendants.
   For a non-empty absolute ``XDG_CACHE_HOME`` it creates a missing XDG
   directory with ``0700``, accepts an existing writable directory without
   changing its mode, and rejects a non-directory or unwritable XDG path
   with no fallback.  Empty or non-absolute XDG values use the
-  ``~/.cache/docker-constructor`` fallback.
+  ``~/.cache/jigbox`` fallback.
 * ``prepare_local_root(value, *, xdg_cache_home, home) -> Path`` resolves
   a local ``[cache].dir`` override and hardens it plus its descendants.
 
-Constructor-owned descendant directories are all ``0700``:
+Jigbox-owned descendant directories are all ``0700``:
 
     <root>/versioning
     <root>/runtime-artifacts
@@ -152,7 +152,7 @@ class _CacheSecurityTestCase(unittest.TestCase):
         )
 
     def assert_secured_tree(self, root: Path) -> None:
-        """Require *root* and every constructor descendant to be ``0700``."""
+        """Require *root* and every Jigbox cache descendant to be ``0700``."""
         self.assertEqual(_mode(root), 0o700, f"{root} must be owner-only 0700")
         for parts in _DESCENDANT_PARTS:
             child = root.joinpath(*parts)
@@ -166,14 +166,14 @@ class TestDefaultRootDirectoryHardening(_CacheSecurityTestCase):
     def test_new_root_under_existing_xdg_created_0700(self) -> None:
         xdg = self._xdg_dir(mode=0o755)
         root = self._prepare_default(str(xdg))
-        self.assertEqual(root, xdg / "docker-constructor")
+        self.assertEqual(root, xdg / "jigbox")
         self.assert_secured_tree(root)
 
     def test_missing_explicit_xdg_created_0700(self) -> None:
         xdg = self.base / "xdg" / "cache"  # missing
         root = self._prepare_default(str(xdg))
         self.assertEqual(_mode(xdg), 0o700)
-        self.assertEqual(root, xdg / "docker-constructor")
+        self.assertEqual(root, xdg / "jigbox")
         self.assert_secured_tree(root)
 
     def test_fallback_root_created_0700(self) -> None:
@@ -182,7 +182,7 @@ class TestDefaultRootDirectoryHardening(_CacheSecurityTestCase):
         os.chmod(cache_parent, 0o755)
 
         root = self._prepare_default("")
-        self.assertEqual(root, cache_parent / "docker-constructor")
+        self.assertEqual(root, cache_parent / "jigbox")
         self.assert_secured_tree(root)
 
 
@@ -191,7 +191,7 @@ class TestLocalRootDirectoryHardening(_CacheSecurityTestCase):
 
     def test_missing_local_root_created_0700(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
 
         root = self._prepare_local(str(value), xdg=str(xdg))
         self.assertEqual(root, value)
@@ -320,7 +320,7 @@ class TestParentModesUnchanged(_CacheSecurityTestCase):
 
     def test_local_root_parent_mode_unchanged(self) -> None:
         xdg = self._xdg_dir(mode=0o755)
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
 
@@ -336,7 +336,7 @@ class TestXdgEligibility(_CacheSecurityTestCase):
     def test_existing_writable_xdg_accepted(self) -> None:
         xdg = self._xdg_dir(mode=0o755)
         root = self._prepare_default(str(xdg))
-        self.assertEqual(root, xdg / "docker-constructor")
+        self.assertEqual(root, xdg / "jigbox")
         self.assertTrue(root.is_dir())
 
     def test_xdg_non_directory_rejected_without_fallback(self) -> None:
@@ -354,7 +354,7 @@ class TestXdgEligibility(_CacheSecurityTestCase):
 
     def test_xdg_component_symlink_rejected_without_following(self) -> None:
         """A symlinked component beneath the XDG parent is rejected and
-        never followed; no constructor root appears under the target."""
+        never followed; no Jigbox cache root appears under the target."""
         real = self.base / "real-xdg"
         real.mkdir()
         link = self.base / "xdg-link"
@@ -365,7 +365,7 @@ class TestXdgEligibility(_CacheSecurityTestCase):
             self._prepare_default(str(xdg))
 
         self.assertFalse((real / "cache").exists())
-        self.assertFalse((real / "docker-constructor").exists())
+        self.assertFalse((real / "jigbox").exists())
         self.assertFalse((self.home / ".cache").exists())
 
     def test_xdg_itself_symlink_rejected_without_following(self) -> None:
@@ -381,7 +381,7 @@ class TestXdgEligibility(_CacheSecurityTestCase):
         with self.assertRaises(_cache_storage().CacheStorageError):
             self._prepare_default(str(xdg))
 
-        self.assertFalse((real / "docker-constructor").exists())
+        self.assertFalse((real / "jigbox").exists())
         self.assertFalse((self.home / ".cache").exists())
 
     def test_missing_xdg_component_swapped_to_symlink_rejected(self) -> None:
@@ -407,7 +407,7 @@ class TestXdgEligibility(_CacheSecurityTestCase):
             with self.assertRaises(_cache_storage().CacheStorageError):
                 self._prepare_default(str(xdg))
 
-        self.assertFalse((real / "docker-constructor").exists())
+        self.assertFalse((real / "jigbox").exists())
         self.assertFalse((self.home / ".cache").exists())
 
     def test_xdg_unwritable_rejected_without_fallback(self) -> None:
@@ -426,7 +426,7 @@ class TestXdgEligibility(_CacheSecurityTestCase):
         for bad in ("", "relative", "~/cache"):
             with self.subTest(xdg=bad):
                 root = self._prepare_default(bad)
-                self.assertEqual(root, cache_parent / "docker-constructor")
+                self.assertEqual(root, cache_parent / "jigbox")
 
 
 class TestLocalRootSecurity(_CacheSecurityTestCase):
@@ -435,7 +435,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_existing_owned_root_secured_to_0700(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
 
@@ -454,7 +454,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
                     self._prepare_local(bad, xdg=str(xdg))
 
         self.assertFalse((self.home / ".cache").exists())
-        self.assertFalse((xdg / "docker-constructor").exists())
+        self.assertFalse((xdg / "jigbox").exists())
 
     def test_symlinked_selected_root_rejected(self) -> None:
         target = self.base / "real"
@@ -476,7 +476,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_symlinked_descendant_rejected(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         external = self.base / "external"
         external.mkdir()
@@ -490,7 +490,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_non_directory_descendant_rejected(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
         versioning = value / "versioning"
@@ -506,7 +506,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_foreign_owned_directory_rejected(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
 
@@ -521,7 +521,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_foreign_owned_descendant_rejected(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
         descendant = value / "versioning"
@@ -546,7 +546,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_unsecurable_existing_root_rejected(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
 
@@ -567,7 +567,7 @@ class TestLocalRootSecurity(_CacheSecurityTestCase):
 
     def test_unsecurable_descendant_rejected(self) -> None:
         xdg = self._xdg_dir()
-        value = xdg / "docker-constructor-custom"
+        value = xdg / "jigbox-custom"
         value.mkdir()
         os.chmod(value, 0o755)
         locks = value / "runtime-artifacts" / "locks"

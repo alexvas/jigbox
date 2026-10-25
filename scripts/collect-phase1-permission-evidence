@@ -2,7 +2,7 @@
 """Collect host ownership/mode evidence for OpenSpec task 1.12.
 
 Run this as the original invoking user before and after independently changing
-ownership/permissions of the constructor project and mounted workspaces.
+ownership/permissions of the Jigbox project and mounted workspaces.
 The collector never follows symlinks and never mutates inspected paths.
 """
 
@@ -19,13 +19,13 @@ from pathlib import Path
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--constructor-project", required=True, type=Path)
+    parser.add_argument("--Jigbox-project", required=True, type=Path)
     parser.add_argument("--primary-workspace", required=True, type=Path)
     parser.add_argument("--extra-workspace", action="append", default=[], type=Path)
     parser.add_argument(
         "--cache-root",
         type=Path,
-        help="Resolved constructor cache root (defaults to $XDG_CACHE_HOME/docker-constructor or ~/.cache/docker-constructor)",
+        help="Resolved Jigbox cache root (defaults to $XDG_CACHE_HOME/jigbox or ~/.cache/jigbox)",
     )
     parser.add_argument("--unrelated", action="append", default=[], type=Path)
     parser.add_argument(
@@ -48,8 +48,8 @@ def canonical_directory(path: Path, label: str) -> Path:
 def default_cache_root() -> Path:
     xdg = os.environ.get("XDG_CACHE_HOME")
     if xdg and os.path.isabs(xdg):
-        return Path(xdg) / "docker-constructor"
-    return Path.home() / ".cache" / "docker-constructor"
+        return Path(xdg) / "jigbox"
+    return Path.home() / ".cache" / "jigbox"
 
 
 def safe_basename(value: str) -> str:
@@ -135,7 +135,7 @@ def ancestors(path: Path) -> dict[str, object]:
 
 def main() -> int:
     args = parse_args()
-    project = canonical_directory(args.constructor_project, "constructor project")
+    project = canonical_directory(args.jigbox_project, "Jigbox project")
     primary = canonical_directory(args.primary_workspace, "primary workspace")
     extras = [
         canonical_directory(path, "extra workspace") for path in args.extra_workspace
@@ -152,7 +152,7 @@ def main() -> int:
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "invoking_user": {"uid": os.geteuid(), "gid": os.getegid()},
         "paths": {
-            "constructor_project": str(project),
+            "jigbox_project": str(project),
             "primary_workspace": str(primary),
             "extra_workspaces": [str(path) for path in extras],
             "cache_root": str(cache_root),
@@ -160,7 +160,7 @@ def main() -> int:
             "unrelated": [str(path) for path in unrelated],
         },
         "trees": {
-            "constructor_project": tree(project, digest_files=False),
+            "jigbox_project": tree(project, digest_files=False),
             "primary_workspace": tree(primary, digest_files=False),
             "extra_workspaces": {
                 str(path): tree(path, digest_files=False) for path in extras
@@ -173,7 +173,7 @@ def main() -> int:
             },
         },
         "ancestors": {
-            "constructor_project": ancestors(project),
+            "jigbox_project": ancestors(project),
             "primary_workspace": ancestors(primary),
             "extra_workspaces": {str(path): ancestors(path) for path in extras},
             "cache_root": ancestors(cache_root),

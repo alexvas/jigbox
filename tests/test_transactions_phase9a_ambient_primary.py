@@ -37,7 +37,7 @@ from docker.versioning import (
 )
 from docker.versioning.build_materialization import SelectedBuildArtifact
 from docker.versioning.digest_identity import DigestIdentity
-from tests.test_constructor_materialization import _make_integrity_for
+from tests.test_jigbox_materialization import _make_integrity_for
 
 _SECONDARY_SLOT = "_transaction_secondary"
 
@@ -341,7 +341,7 @@ class MaterializeArtifactAmbientPrimaryTests(_AmbientPrimaryTestCase):
                 with mock.patch.object(build_materialization.os, "unlink", fake_unlink):
                     return build_materialization.materialize_artifact(
                         selected,
-                        constructor_project_root=td,
+                        jigbox_project_root=td,
                         cache_root=cache,
                         transport=self._OneChunkTransport(payload),
                     )

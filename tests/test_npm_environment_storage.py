@@ -3,7 +3,7 @@
 The assembler cache namespace is owner-private and keyed by assembler
 identity.  It prepares an opaque, disposable npm download cache, private
 identity-lock files, and contained owner-private staging beneath the
-resolved constructor cache without ever chmod-ing a pre-existing ancestor.
+resolved Jigbox cache without ever chmod-ing a pre-existing ancestor.
 Foreign ownership, symlinked control paths, non-directory entries, and
 staging escapes are rejected before any container execution or publication.
 """
@@ -103,7 +103,7 @@ class _StorageTestCase(unittest.TestCase):
 
 class TestAssemblerNamespacePath(unittest.TestCase):
     def test_path_is_lexical_and_deterministic(self):
-        root = Path("/var/cache/docker-constructor")
+        root = Path("/var/cache/jigbox")
         first = storage_module.assembler_namespace_path(root, _ASSEMBLER_DIGEST)
         second = storage_module.assembler_namespace_path(root, _ASSEMBLER_DIGEST)
         self.assertEqual(first, second)
@@ -114,7 +114,7 @@ class TestAssemblerNamespacePath(unittest.TestCase):
         self.assertEqual(first.parent, root / "npm-environments" / "assembler")
 
     def test_digest_token_is_validated(self):
-        root = Path("/var/cache/docker-constructor")
+        root = Path("/var/cache/jigbox")
         for bad in ("../escape", "a/b", "short", "Z" * 64, "x" * 63, ""):
             with self.subTest(digest=bad):
                 with self.assertRaises(LockedNpmError) as ctx:

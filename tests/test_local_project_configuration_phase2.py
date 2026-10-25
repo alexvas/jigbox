@@ -67,7 +67,7 @@ class _LocalTest(unittest.TestCase):
         path.write_text(content)
         return path
 
-    def _project(self, content: str, *, name: str = "docker-constructor.toml") -> Path:
+    def _project(self, content: str, *, name: str = "jigbox.toml") -> Path:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -80,7 +80,7 @@ class _LocalTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
-        inventory_path = root / "docker-constructor.toml"
+        inventory_path = root / "jigbox.toml"
         inventory_path.write_text("")
         return inventory_path
 
@@ -91,18 +91,18 @@ class _LocalTest(unittest.TestCase):
 
 
 class TestFixedLocalCompanionResolution(_LocalTest):
-    """Task 2.1: exactly <selected-project>/docker-constructor.local.toml."""
+    """Task 2.1: exactly <selected-project>/jigbox.local.toml."""
 
     def test_companion_is_always_the_fixed_basename_beside_the_inventory(self) -> None:
-        self.assertEqual(LOCAL_COMPANION_BASENAME, "docker-constructor.local.toml")
+        self.assertEqual(LOCAL_COMPANION_BASENAME, "jigbox.local.toml")
         self.assertEqual(
-            resolve_local_companion_path(Path("/project/docker-constructor.toml")),
-            Path("/project/docker-constructor.local.toml"),
+            resolve_local_companion_path(Path("/project/jigbox.toml")),
+            Path("/project/jigbox.local.toml"),
         )
         # A custom inventory basename never becomes an alternate companion basename.
         self.assertEqual(
             resolve_local_companion_path(Path("/project/custom.toml")),
-            Path("/project/docker-constructor.local.toml"),
+            Path("/project/jigbox.local.toml"),
         )
 
     def test_resolution_never_searches_ancestors_or_the_working_directory(self) -> None:
@@ -110,7 +110,7 @@ class TestFixedLocalCompanionResolution(_LocalTest):
             outer_root = Path(outer)
             project = outer_root / "selected-project"
             project.mkdir()
-            inventory_path = project / "docker-constructor.toml"
+            inventory_path = project / "jigbox.toml"
             inventory_path.write_text("")
             selected_companion = project / LOCAL_COMPANION_BASENAME
             selected_companion.write_text("")
@@ -318,8 +318,8 @@ class TestAbsentCompanionDefaults(_LocalTest):
         repo_root = Path(__file__).resolve().parents[1]
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        reviewed = Path(directory.name) / "docker-constructor.toml"
-        reviewed.write_text((repo_root / "docker-constructor.toml").read_text())
+        reviewed = Path(directory.name) / "jigbox.toml"
+        reviewed.write_text((repo_root / "jigbox.toml").read_text())
         companion = reviewed.with_name(LOCAL_COMPANION_BASENAME)
         self.assertFalse(companion.exists())
 
@@ -347,7 +347,7 @@ class TestAbsentCompanionDefaults(_LocalTest):
             outer_root = Path(outer)
             project = outer_root / "selected-project"
             project.mkdir()
-            inventory_path = project / "docker-constructor.toml"
+            inventory_path = project / "jigbox.toml"
             inventory_path.write_text("")
             (outer_root / LOCAL_COMPANION_BASENAME).write_text(
                 '[cache]\ndir = "/ancestor"\n'

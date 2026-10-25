@@ -106,7 +106,7 @@ class _BuildCacheCase(unittest.TestCase):
         return build_cache.publish_verified_blob(
             self.identity(data),
             data,
-            constructor_project_root=self.project,
+            jigbox_project_root=self.project,
             cache_root=self.cache,
         )
 

@@ -1,21 +1,21 @@
-"""External constructor-project build-cache boundary.
+"""External Jigbox-project build-cache boundary.
 
 Persistent build artifact state and transaction snapshots live beneath the
 invoking user's private external namespace, keyed by the canonical selected
-constructor-project path.  Constructor state is never created in a constructor project
+Jigbox-project path.  Jigbox state is never created in a Jigbox project
 or workspace.
 
 The module provides:
 
 * lexical, deterministic path resolution (no filesystem reads);
-* host-owner traversal validation for the constructor-project path (no repair);
-* no-follow preparation of constructor-owned private ``0700`` subtrees that
+* host-owner traversal validation for the Jigbox-project path (no repair);
+* no-follow preparation of Jigbox-owned private ``0700`` subtrees that
   rejects symlinked, non-directory, or foreign-owned entries *before* any
   mutation;
 * atomic publication of a verified blob at its canonical content-addressed
   path with mode ``0444``, re-verified before it is returned.
 
-The constructor never chmods or chowns the constructor-project root, any ancestor, the
+The Jigbox never chmods or chowns the Jigbox-project root, any ancestor, the
 user's home directory, or unrelated cache paths.
 """
 
@@ -68,7 +68,7 @@ UNCOMMITTED_TTL_SECONDS = 2_592_000
 
 
 class BuildCacheError(ValueError):
-    """Invalid or unsafe external constructor-project build-cache configuration."""
+    """Invalid or unsafe external Jigbox-project build-cache configuration."""
 
 
 class PostCommitBuildError(BuildCacheError):
@@ -83,8 +83,8 @@ class PostCommitBuildError(BuildCacheError):
 class BuildCachePaths:
     """Resolved project identity and prepared external project-state roots."""
 
-    constructor_project_root: Path
-    """Normalized selected constructor-project path; never a cache path."""
+    jigbox_project_root: Path
+    """Normalized selected Jigbox-project path; never a cache path."""
 
     namespace_root: Path
     """Verified external namespace for descriptor-relative cache operations."""
@@ -114,8 +114,8 @@ _STORAGE_DIRECTORY_FLAGS = _DIR_FLAGS
 # ═══════════════════════════════════════════════════════════════════════
 
 
-def _normalize_constructor_project(constructor_project_root: str | Path) -> Path:
-    return Path(os.path.abspath(os.fspath(constructor_project_root)))
+def _normalize_jigbox_project(jigbox_project_root: str | Path) -> Path:
+    return Path(os.path.abspath(os.fspath(jigbox_project_root)))
 
 
 def _resolve_cache_root(cache_root: str | Path | None) -> Path:
@@ -126,42 +126,38 @@ def _resolve_cache_root(cache_root: str | Path | None) -> Path:
 
 
 def resolve_build_cache_root(
-    constructor_project_root: str | Path, *, cache_root: str | Path | None = None
+    jigbox_project_root: str | Path, *, cache_root: str | Path | None = None
 ) -> Path:
     """Return the selected project's external persistent artifact root."""
     try:
         return resolve_project_state(
-            constructor_project_root, cache_root=cache_root, create=False
+            jigbox_project_root, cache_root=cache_root, create=False
         ).build_artifacts_root
     except ProjectStateError as exc:
         raise BuildCacheError(str(exc)) from exc
 
 
 def resolve_build_blobs_root(
-    constructor_project_root: str | Path, *, cache_root: str | Path | None = None
+    jigbox_project_root: str | Path, *, cache_root: str | Path | None = None
 ) -> Path:
     return (
-        resolve_build_cache_root(constructor_project_root, cache_root=cache_root)
-        / "blobs"
+        resolve_build_cache_root(jigbox_project_root, cache_root=cache_root) / "blobs"
     )
 
 
 def resolve_build_tmp_root(
-    constructor_project_root: str | Path, *, cache_root: str | Path | None = None
+    jigbox_project_root: str | Path, *, cache_root: str | Path | None = None
 ) -> Path:
-    return (
-        resolve_build_cache_root(constructor_project_root, cache_root=cache_root)
-        / "tmp"
-    )
+    return resolve_build_cache_root(jigbox_project_root, cache_root=cache_root) / "tmp"
 
 
 def resolve_build_generated_root(
-    constructor_project_root: str | Path, *, cache_root: str | Path | None = None
+    jigbox_project_root: str | Path, *, cache_root: str | Path | None = None
 ) -> Path:
     """Return the selected project's external transaction root."""
     try:
         return resolve_project_state(
-            constructor_project_root, cache_root=cache_root, create=False
+            jigbox_project_root, cache_root=cache_root, create=False
         ).transactions_root
     except ProjectStateError as exc:
         raise BuildCacheError(str(exc)) from exc
@@ -194,16 +190,16 @@ def validate_host_owner_traversal(path: str | Path) -> None:
             st = os.stat(current)
         except OSError as exc:
             raise BuildCacheError(
-                f"cannot access constructor-project traversal component {current}: {exc}"
+                f"cannot access Jigbox-project traversal component {current}: {exc}"
             ) from exc
         if not _stat.S_ISDIR(st.st_mode):
             raise BuildCacheError(
-                f"constructor-project traversal component {current} is not a directory"
+                f"Jigbox-project traversal component {current} is not a directory"
             )
         if not os.access(current, os.X_OK):
             raise BuildCacheError(
                 f"cannot traverse {current}; the invoking user lacks search "
-                "permission and the constructor will not repair it"
+                "permission and the Jigbox will not repair it"
             )
 
 
@@ -491,18 +487,18 @@ _MARKERS_PARTS = (_BUILD_ARTIFACTS_NAME, _MARKERS_NAME)
 
 
 def prepare_build_cache(
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     *,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> BuildCachePaths:
-    """Prepare private external state for the selected constructor project.
+    """Prepare private external state for the selected Jigbox project.
 
     The source project is read/traversed only; every created component is
     relative to the verified external namespace. Existing unsafe state fails
     closed before any child is created.
     """
-    project = _normalize_constructor_project(constructor_project_root)
+    project = _normalize_jigbox_project(jigbox_project_root)
     validate_host_owner_traversal(project)
     try:
         state = project_state or resolve_project_state(
@@ -510,7 +506,7 @@ def prepare_build_cache(
         )
         if state.project_path != project.resolve(strict=True):
             raise ProjectStateError(
-                "project state belongs to a different constructor project"
+                "project state belongs to a different Jigbox project"
             )
     except ProjectStateError as exc:
         raise BuildCacheError(str(exc)) from exc
@@ -559,7 +555,7 @@ def prepare_build_cache(
         if result is not None:
             raise result
     return BuildCachePaths(
-        constructor_project_root=project,
+        jigbox_project_root=project,
         namespace_root=namespace,
         persistent_root=state.build_artifacts_root,
         blobs_root=state.build_artifacts_root / "blobs",
@@ -656,14 +652,14 @@ def _open_validated_child(parent_fd: int, name: str, *, label: str) -> int:
 
 
 def open_build_cache_state(
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     *,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> BuildCacheState:
     """Prepare the namespace and retain verified no-follow child descriptors."""
     paths = prepare_build_cache(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     namespace_owner = OwnedDescriptor(
         PosixDescriptorOps(),
@@ -771,21 +767,21 @@ def publish_verified_blob(
     identity: DigestIdentity,
     data: bytes,
     *,
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> Path:
     """Verify *data* and atomically publish it as an immutable ``0444`` blob.
 
     The payload digest is verified **before** any filesystem work, so a
-    mismatch leaves the external constructor-project cache completely untouched.  After
+    mismatch leaves the external Jigbox-project cache completely untouched.  After
     atomic publication the blob is re-verified for containment, type,
     permissions, and digest before its path is returned.
     """
     _validate_publication_inputs(identity, data)
 
     paths = prepare_build_cache(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     blob_path = build_blob_path(paths.blobs_root, identity)
     # Generate the temporary name *before* acquiring the namespace descriptor.
@@ -1056,7 +1052,7 @@ def _verify_published_blob(identity: DigestIdentity, paths: BuildCachePaths) -> 
 
 
 class BuildTransactionError(BuildCacheError):
-    """An external constructor-project build transaction cannot safely proceed."""
+    """An external Jigbox-project build transaction cannot safely proceed."""
 
 
 class _BuildStorageHandle:
@@ -1134,16 +1130,16 @@ class _BuildStorageHandle:
         return False
 
 
-class ConstructorProjectBuildLock:
-    """The exclusive owner token for one constructor-project build transaction.
+class JigboxProjectBuildLock:
+    """The exclusive owner token for one Jigbox-project build transaction.
 
-    Ownership is bound to the canonical constructor-project identity and the
+    Ownership is bound to the canonical Jigbox-project identity and the
     selected external cache namespace.  The lock cannot be reused for another
     project or another cache root.  The token wraps the shared fail-fast
     :class:`~docker.transactions.locking.LockCapability` over the generation
     directory so the contention policy, lock-entry validation, and post-
     acquisition mode repair are owned by the shared layer while the observable
-    constructor-project diagnostics stay unchanged.
+    Jigbox-project diagnostics stay unchanged.
     """
 
     def __init__(
@@ -1151,7 +1147,7 @@ class ConstructorProjectBuildLock:
         ops: PosixFileOps,
         capability: LockCapability,
         generation_directory: DirectoryCapability,
-        constructor_project_root: Path,
+        jigbox_project_root: Path,
         cache_root: Path,
         namespace: Path,
         project_state: ProjectState,
@@ -1159,15 +1155,15 @@ class ConstructorProjectBuildLock:
         self._ops = ops
         self._capability = capability
         self._generation_directory = generation_directory
-        self._constructor_project_root = constructor_project_root
+        self._jigbox_project_root = jigbox_project_root
         self._cache_root = cache_root
         self._namespace = namespace
         self._project_state = project_state
         self._released = False
 
     @property
-    def constructor_project_root(self) -> Path:
-        return self._constructor_project_root
+    def jigbox_project_root(self) -> Path:
+        return self._jigbox_project_root
 
     @property
     def cache_root(self) -> Path:
@@ -1199,27 +1195,25 @@ class ConstructorProjectBuildLock:
 
     def assert_held_for(
         self,
-        constructor_project_root: str | Path,
+        jigbox_project_root: str | Path,
         *,
         cache_root: str | Path | None = None,
     ) -> None:
         if self._released:
-            raise BuildTransactionError(
-                "a live constructor-project build lock is required"
-            )
+            raise BuildTransactionError("a live Jigbox-project build lock is required")
         try:
-            canonical = Path(constructor_project_root).resolve(strict=True)
+            canonical = Path(jigbox_project_root).resolve(strict=True)
         except OSError as exc:
             raise BuildTransactionError(
-                "the constructor-project build lock belongs to a different constructor project"
+                "the Jigbox-project build lock belongs to a different Jigbox project"
             ) from exc
-        if canonical != self._constructor_project_root:
+        if canonical != self._jigbox_project_root:
             raise BuildTransactionError(
-                "the constructor-project build lock belongs to a different constructor project"
+                "the Jigbox-project build lock belongs to a different Jigbox project"
             )
         if _resolve_cache_root(cache_root) != self._cache_root:
             raise BuildTransactionError(
-                "the constructor-project build lock belongs to a different cache namespace"
+                "the Jigbox-project build lock belongs to a different cache namespace"
             )
         from docker.versioning.build_generations import BUILD_LOCK_NAMESPACE
 
@@ -1230,7 +1224,7 @@ class ConstructorProjectBuildLock:
             )
         except CapabilityError as exc:
             raise BuildTransactionError(
-                "a live constructor-project build lock is required"
+                "a live Jigbox-project build lock is required"
             ) from exc
 
     def release(self) -> None:
@@ -1251,7 +1245,7 @@ class ConstructorProjectBuildLock:
         if result is not None:
             raise result
 
-    def __enter__(self) -> "ConstructorProjectBuildLock":
+    def __enter__(self) -> "JigboxProjectBuildLock":
         return self
 
     def __exit__(
@@ -1271,8 +1265,8 @@ class ConstructorProjectBuildLock:
             raise result
 
 
-def _bootstrap_constructor_project_lock_parent(
-    constructor_project_root: str | Path, *, cache_root: str | Path | None = None
+def _bootstrap_jigbox_project_lock_parent(
+    jigbox_project_root: str | Path, *, cache_root: str | Path | None = None
 ) -> tuple[ProjectState, int]:
     """Open the lock parent, creating only missing private path components.
 
@@ -1280,11 +1274,11 @@ def _bootstrap_constructor_project_lock_parent(
     repaired here.  Contenders must be rejected by the lock before cache
     validation/mutation is attempted; the owner validates them afterwards.
     """
-    constructor_project = _normalize_constructor_project(constructor_project_root)
-    validate_host_owner_traversal(constructor_project)
+    jigbox_project = _normalize_jigbox_project(jigbox_project_root)
+    validate_host_owner_traversal(jigbox_project)
     try:
         state = resolve_project_state(
-            constructor_project,
+            jigbox_project,
             cache_root=cache_root,
             create=True,
             validate_children=False,
@@ -1360,7 +1354,7 @@ def _raise_lock_failure(
     """Re-raise a shared lock failure with the legacy build diagnostic.
 
     Only a genuine unsafe lock entry (or an indistinguishable in-place
-    replacement) becomes the build-domain "unsafe constructor-project build
+    replacement) becomes the build-domain "unsafe Jigbox-project build
     lock" error.  Every other operational failure is already a typed
     ``LockError`` and is preserved unchanged, so its stage, exact raw cause,
     and any attached cleanup diagnostics stay reachable together.
@@ -1368,17 +1362,17 @@ def _raise_lock_failure(
     if _lock_entry_is_unsafe(directory, base) or (
         exc.stage == STAGE_LOCK_VALIDATE and exc.cause is None
     ):
-        raise BuildTransactionError("unsafe constructor-project build lock") from exc
+        raise BuildTransactionError("unsafe Jigbox-project build lock") from exc
     raise exc
 
 
-def acquire_constructor_project_build_lock(
-    constructor_project_root: str | Path, *, cache_root: str | Path | None = None
-) -> ConstructorProjectBuildLock:
-    """Acquire the single non-blocking constructor-project transaction lock first.
+def acquire_jigbox_project_build_lock(
+    jigbox_project_root: str | Path, *, cache_root: str | Path | None = None
+) -> JigboxProjectBuildLock:
+    """Acquire the single non-blocking Jigbox-project transaction lock first.
 
     The lock file lives under the selected project's external namespace and
-    is never created inside the constructor project.  The returned token is bound to the
+    is never created inside the Jigbox project.  The returned token is bound to the
     canonical project identity and the selected cache namespace.  Acquisition
     is delegated to the shared fail-fast lock capability so the contention
     policy, lock-entry validation, and post-acquisition mode repair are owned
@@ -1390,8 +1384,8 @@ def acquire_constructor_project_build_lock(
         acquire_build_generation_lock,
     )
 
-    state, parent_fd = _bootstrap_constructor_project_lock_parent(
-        constructor_project_root, cache_root=cache_root
+    state, parent_fd = _bootstrap_jigbox_project_lock_parent(
+        jigbox_project_root, cache_root=cache_root
     )
     parent_owner = OwnedDescriptor(
         PosixDescriptorOps(),
@@ -1403,7 +1397,7 @@ def acquire_constructor_project_build_lock(
     capability: LockCapability | None = None
     try:
         directory = DirectoryCapability.from_fd(
-            ops, parent_owner.fd, "constructor-project build"
+            ops, parent_owner.fd, "Jigbox-project build"
         )
         # ``from_fd`` adopted the descriptor; the caller-owned tracker must not
         # close a descriptor the capability now owns.
@@ -1412,7 +1406,7 @@ def acquire_constructor_project_build_lock(
             capability = acquire_build_generation_lock(ops, directory)
         except LockContention as exc:
             raise BuildTransactionError(
-                "constructor project already has an active build"
+                "Jigbox project already has an active build"
             ) from exc
         except LockError as exc:
             _raise_lock_failure(directory, BUILD_LOCK_NAME, exc)
@@ -1420,7 +1414,7 @@ def acquire_constructor_project_build_lock(
         prepare_build_cache(
             state.project_path, cache_root=cache_root, project_state=state
         )
-        return ConstructorProjectBuildLock(
+        return JigboxProjectBuildLock(
             ops,
             capability,
             directory,
@@ -1554,8 +1548,8 @@ def publish_uncommitted_blob(
     identity: DigestIdentity,
     data: bytes,
     *,
-    constructor_project_root: str | Path,
-    lock: ConstructorProjectBuildLock,
+    jigbox_project_root: str | Path,
+    lock: JigboxProjectBuildLock,
     verified_at: float | None = None,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
@@ -1566,11 +1560,11 @@ def publish_uncommitted_blob(
     cannot strand a verified blob without retention state.  Every failure
     retains the marker: maintenance later removes it when no safe blob exists.
     """
-    lock.assert_held_for(constructor_project_root, cache_root=cache_root)
+    lock.assert_held_for(jigbox_project_root, cache_root=cache_root)
     _validate_publication_inputs(identity, data)
     mark_uncommitted_blob(
         identity,
-        constructor_project_root,
+        jigbox_project_root,
         lock=lock,
         verified_at=verified_at,
         cache_root=cache_root,
@@ -1579,7 +1573,7 @@ def publish_uncommitted_blob(
     return publish_verified_blob(
         identity,
         data,
-        constructor_project_root=constructor_project_root,
+        jigbox_project_root=jigbox_project_root,
         cache_root=cache_root,
         project_state=project_state,
     )
@@ -1602,17 +1596,17 @@ def _validate_marker_timestamp(value: object, *, label: str) -> float | int:
 
 def mark_uncommitted_blob(
     identity: DigestIdentity,
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     *,
-    lock: ConstructorProjectBuildLock,
+    lock: JigboxProjectBuildLock,
     verified_at: float | None = None,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> None:
     """Atomically record the publication time of a verified uncommitted blob."""
-    lock.assert_held_for(constructor_project_root, cache_root=cache_root)
+    lock.assert_held_for(jigbox_project_root, cache_root=cache_root)
     prepare_build_cache(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     timestamp = _validate_marker_timestamp(
         time.time() if verified_at is None else verified_at,
@@ -1641,7 +1635,7 @@ def _identity_from_key(key: object) -> DigestIdentity:
 
 
 def _read_authoritative_blobs(
-    lock: "ConstructorProjectBuildLock",
+    lock: "JigboxProjectBuildLock",
 ) -> set[DigestIdentity]:
     """Return the committed blob set of the durable authoritative generation.
 
@@ -1764,9 +1758,9 @@ def _durably_remove_blob_and_marker(
 
 
 def recover_build_generations(
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     *,
-    lock: ConstructorProjectBuildLock,
+    lock: JigboxProjectBuildLock,
     cache_root: str | Path | None = None,
 ) -> None:
     """Recover committed generation state under *lock* before any build work.
@@ -1780,16 +1774,16 @@ def recover_build_generations(
     """
     from docker.versioning.build_cleanup import recover_generations
 
-    lock.assert_held_for(constructor_project_root, cache_root=cache_root)
+    lock.assert_held_for(jigbox_project_root, cache_root=cache_root)
     with lock.open_storage() as storage:
         recover_generations(lock.ops, storage, lock=lock.capability)
 
 
 def commit_build_set(
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     identities: set[DigestIdentity],
     *,
-    lock: ConstructorProjectBuildLock,
+    lock: JigboxProjectBuildLock,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> None:
@@ -1813,9 +1807,9 @@ def commit_build_set(
         publish_generation,
     )
 
-    lock.assert_held_for(constructor_project_root, cache_root=cache_root)
+    lock.assert_held_for(jigbox_project_root, cache_root=cache_root)
     paths = prepare_build_cache(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     live = set(identities)
     try:
@@ -1842,17 +1836,17 @@ def commit_build_set(
 
 
 def maintain_uncommitted_blobs(
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     *,
-    lock: ConstructorProjectBuildLock,
+    lock: JigboxProjectBuildLock,
     now: float | None = None,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> None:
     """Remove corrupt/partial and expired uncommitted state under the lock."""
-    lock.assert_held_for(constructor_project_root, cache_root=cache_root)
+    lock.assert_held_for(jigbox_project_root, cache_root=cache_root)
     paths = prepare_build_cache(
-        constructor_project_root,
+        jigbox_project_root,
         cache_root=cache_root,
         project_state=project_state,
     )
@@ -1959,16 +1953,16 @@ def _remove_snapshot_tree(parent_fd: int, name: str, *, depth: int) -> None:
 
 
 def recover_abandoned_snapshots(
-    constructor_project_root: str | Path,
+    jigbox_project_root: str | Path,
     *,
-    lock: ConstructorProjectBuildLock,
+    lock: JigboxProjectBuildLock,
     cache_root: str | Path | None = None,
     project_state: ProjectState | None = None,
 ) -> None:
     """Remove snapshots found after exclusive ownership has been acquired."""
-    lock.assert_held_for(constructor_project_root, cache_root=cache_root)
+    lock.assert_held_for(jigbox_project_root, cache_root=cache_root)
     state = open_build_cache_state(
-        constructor_project_root, cache_root=cache_root, project_state=project_state
+        jigbox_project_root, cache_root=cache_root, project_state=project_state
     )
     primary: BaseException | None = None
     try:

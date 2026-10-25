@@ -265,7 +265,7 @@ class TestDockerfileBuildContract(unittest.TestCase):
             with self.subTest(pi_verification_argument=name):
                 self.assertIn(name, verify_pi)
 
-    def test_constructor_target_stage_exists(self) -> None:
+    def test_jigbox_target_stage_exists(self) -> None:
         stages = set(re.findall(r"^FROM\s+.+?\s+AS\s+(\S+)", DOCKERFILE, re.I | re.M))
         self.assertIn("runtime", stages)
 
@@ -273,22 +273,22 @@ class TestDockerfileBuildContract(unittest.TestCase):
         pi_copies = [
             instruction
             for instruction in _instructions("COPY")
-            if "constructor-artifacts" in instruction
+            if "jigbox-artifacts" in instruction
             and "derived-environments/pi/" in instruction
         ]
         self.assertEqual(3, len(pi_copies))
         self.assertIn(
-            "COPY --from=constructor-artifacts derived-environments/pi/opt/pi /opt/pi",
+            "COPY --from=jigbox-artifacts derived-environments/pi/opt/pi /opt/pi",
             DOCKERFILE,
         )
         self.assertIn(
-            "COPY --from=constructor-artifacts --chmod=0444 "
+            "COPY --from=jigbox-artifacts --chmod=0444 "
             "derived-environments/pi/pi-assembler-evidence.json "
             "/tmp/pi-assembler-evidence.json",
             DOCKERFILE,
         )
         self.assertIn(
-            "COPY --from=constructor-artifacts --chmod=0444 "
+            "COPY --from=jigbox-artifacts --chmod=0444 "
             "derived-environments/pi/pi-launcher-evidence.json "
             "/tmp/pi-launcher-evidence.json",
             DOCKERFILE,
@@ -335,7 +335,7 @@ class TestDockerfileBuildContract(unittest.TestCase):
         image path used by the runtime-installer lifecycle imports.
         """
         self.assertIn(
-            "COPY docker/filesystem/ /usr/local/lib/pi-cli/docker/filesystem/",
+            "COPY docker/filesystem/ /usr/local/lib/jigbox/docker/filesystem/",
             DOCKERFILE,
         )
         parsed = {
@@ -349,14 +349,14 @@ class TestDockerfileBuildContract(unittest.TestCase):
         self.assertIn(
             (
                 "docker/filesystem/",
-                "/usr/local/lib/pi-cli/docker/filesystem/",
+                "/usr/local/lib/jigbox/docker/filesystem/",
             ),
             parsed,
         )
 
     def test_reviewed_inputs_and_retired_surfaces_are_not_baked(self) -> None:
         prohibited = (
-            "docker-constructor.toml",
+            "jigbox.toml",
             "docker/versions.py",
             "docker/verify_stage_6",
             "docker-compose.yml",

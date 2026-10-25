@@ -2,7 +2,7 @@
 
 The runtime image does not ship the source repository.  It copies only the
 repository Python files named by ``Dockerfile`` instructions into
-``/usr/local/lib/pi-cli``.  This test reconstructs that exact layout from the
+``/usr/local/lib/jigbox``.  This test reconstructs that exact layout from the
 Dockerfile COPY instructions, runs a subprocess outside the repository with
 ``PYTHONPATH`` scrubbed, and imports ``docker.runtime_installer`` plus its
 lightweight ``docker.filesystem`` dependencies.
@@ -26,7 +26,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DOCKERFILE = (REPO / "Dockerfile").read_text(encoding="utf-8")
-_INSTALL_ROOT = "/usr/local/lib/pi-cli"
+_INSTALL_ROOT = "/usr/local/lib/jigbox"
 
 _IMPORT_PROGRAM = textwrap.dedent(
     """

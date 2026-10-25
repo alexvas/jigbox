@@ -1,6 +1,6 @@
 """Executable narrow dependency audit for the migrated behavioural suite.
 
-It rejects new reads/copies of the *repository* ``docker-constructor.toml``
+It rejects new reads/copies of the *repository* ``jigbox.toml``
 from migrated behavioural sources, while accepting committed fixture reads
 and a small set of explicitly named live-contract scopes.  The analysis
 parses the source with :mod:`ast`, follows multiline path expressions and
@@ -19,19 +19,19 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY_INVENTORY_NAME = "docker-constructor.toml"
+REPOSITORY_INVENTORY_NAME = "jigbox.toml"
 
 #: Behavioural sources migrated onto stable test-owned fixtures.
 MIGRATED_BEHAVIOURAL_SOURCES = (
     "tests/build_test_support.py",
     "tests/inventory_fixtures.py",
     "tests/test_inventory_fixtures.py",
-    "tests/test_constructor_launcher.py",
-    "tests/test_constructor_inventory_runtime.py",
-    "tests/test_constructor_build_materialization.py",
-    "tests/test_constructor_pi_inventory.py",
-    "tests/test_constructor_check_updates_acceptance.py",
-    "tests/test_constructor_facade.py",
+    "tests/test_jigbox_launcher.py",
+    "tests/test_jigbox_inventory_runtime.py",
+    "tests/test_jigbox_build_materialization.py",
+    "tests/test_jigbox_pi_inventory.py",
+    "tests/test_jigbox_check_updates_acceptance.py",
+    "tests/test_jigbox_facade.py",
     "tests/test_version_effective.py",
     "tests/test_version_visual_boundaries.py",
     "tests/test_live_inventory_contract.py",
@@ -41,12 +41,12 @@ MIGRATED_BEHAVIOURAL_SOURCES = (
 #: inventory.  A scope is a class or fully-qualified function name; a
 #: behavioral test in the same file is *not* covered by these scopes.
 LIVE_CONTRACT_SCOPES: dict[str, frozenset[str]] = {
-    "tests/test_constructor_inventory_runtime.py": frozenset(
+    "tests/test_jigbox_inventory_runtime.py": frozenset(
         {
             "TestLiveInventoryRuntimeContract",
         }
     ),
-    "tests/test_constructor_pi_inventory.py": frozenset(
+    "tests/test_jigbox_pi_inventory.py": frozenset(
         {
             "TestLiveNodeMetadataContract",
             "TestReviewedPiReleaseContract",
@@ -68,7 +68,7 @@ LIVE_CONTRACT_SCOPES: dict[str, frozenset[str]] = {
 #: live-contract scope.  Binding is allowed, but any *use* outside the named
 #: scope is still a violation.
 LIVE_CONTRACT_SYMBOLS: dict[str, frozenset[str]] = {
-    "tests/test_constructor_inventory_runtime.py": frozenset({"_LIVE_INVENTORY"}),
+    "tests/test_jigbox_inventory_runtime.py": frozenset({"_LIVE_INVENTORY"}),
     "tests/test_version_visual_boundaries.py": frozenset({"CANONICAL"}),
     "tests/test_live_inventory_contract.py": frozenset({"REAL_INVENTORY"}),
 }
@@ -140,7 +140,7 @@ def _is_repository_inventory_expr(node: ast.AST, root_names: frozenset[str]) -> 
 
 
 #: Names that construct a filesystem path (never perform inventory IO).
-_PATH_CONSTRUCTOR_NAMES = frozenset(
+_PATH_JIGBOX_NAMES = frozenset(
     {
         "Path",
         "PurePath",
@@ -226,7 +226,7 @@ def _is_path_construction(node: ast.AST) -> bool:
     if isinstance(node, ast.Call):
         func = node.func
         if isinstance(func, ast.Name):
-            allowed = func.id in _PATH_CONSTRUCTOR_NAMES
+            allowed = func.id in _PATH_JIGBOX_NAMES
         elif isinstance(func, ast.Attribute):
             if _is_os_path_receiver(func.value):
                 allowed = func.attr in _OS_PATH_FUNCS
@@ -382,9 +382,9 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         # The original build_test_support.py coupling.
         source = (
             "INVENTORY_PATH = Path(_TEMPORARY_DIRECTORY.name) / "
-            '"docker-constructor.toml"\n'
+            '"jigbox.toml"\n'
             "shutil.copyfile(\n"
-            '    Path(__file__).resolve().parents[1] / "docker-constructor.toml",\n'
+            '    Path(__file__).resolve().parents[1] / "jigbox.toml",\n'
             "    INVENTORY_PATH,\n"
             ")\n"
         )
@@ -395,7 +395,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         self.assertEqual(1, len(violations))
 
     def test_detects_read_of_repository_inventory(self):
-        source = 'inv = load_inventory(ROOT / "docker-constructor.toml")\n'
+        source = 'inv = load_inventory(ROOT / "jigbox.toml")\n'
         violations = find_repository_inventory_coupling(
             source,
             "tests/test_version_effective.py",
@@ -407,13 +407,13 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
     def test_detects_launcher_copy_pattern(self):
         source = (
             "real = os.path.abspath(os.path.join(\n"
-            '    os.path.dirname(__file__), "..", "docker-constructor.toml",\n'
+            '    os.path.dirname(__file__), "..", "jigbox.toml",\n'
             "))\n"
             "shutil.copy2(real, fixture)\n"
         )
         violations = find_repository_inventory_coupling(
             source,
-            "tests/test_constructor_launcher.py",
+            "tests/test_jigbox_launcher.py",
         )
         self.assertEqual(1, len(violations))
 
@@ -421,7 +421,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         source = (
             "def helper():\n"
             "    path = ROOT / (\n"
-            '        "docker-constructor.toml"\n'
+            '        "jigbox.toml"\n'
             "    )\n"
             "    return load_inventory(path)\n"
         )
@@ -435,7 +435,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
     def test_detects_path_alias(self):
         source = (
             "def helper():\n"
-            '    path = ROOT / "docker-constructor.toml"\n'
+            '    path = ROOT / "jigbox.toml"\n'
             "    return load_inventory(path)\n"
         )
         violations = find_repository_inventory_coupling(
@@ -448,7 +448,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         source = (
             "def helper():\n"
             "    root = ROOT\n"
-            '    path = root / "docker-constructor.toml"\n'
+            '    path = root / "jigbox.toml"\n'
             "    return load_inventory(path)\n"
         )
         violations = find_repository_inventory_coupling(
@@ -460,7 +460,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
 
     def test_detects_live_handle_misuse_from_behavioral_test(self):
         source = (
-            'REAL_INVENTORY = REPO_ROOT / "docker-constructor.toml"\n'
+            'REAL_INVENTORY = REPO_ROOT / "jigbox.toml"\n'
             "class TestBehavioral(unittest.TestCase):\n"
             "    def test_reads(self):\n"
             "        load_inventory(REAL_INVENTORY)\n"
@@ -477,21 +477,17 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         source = (
             "class TestStableNodeVersions(unittest.TestCase):\n"
             "    def test_reads(self):\n"
-            '        load_inventory(_REPO / "docker-constructor.toml")\n'
+            '        load_inventory(_REPO / "jigbox.toml")\n'
         )
         violations = find_repository_inventory_coupling(
             source,
-            "tests/test_constructor_pi_inventory.py",
+            "tests/test_jigbox_pi_inventory.py",
         )
         self.assertEqual(1, len(violations))
 
     def test_rejects_import_time_loader_call(self):
         # An authorized symbol may bind the path, not read it at import.
-        source = (
-            "REAL_INVENTORY = load_inventory(\n"
-            '    REPO_ROOT / "docker-constructor.toml"\n'
-            ")\n"
-        )
+        source = 'REAL_INVENTORY = load_inventory(\n    REPO_ROOT / "jigbox.toml"\n)\n'
         violations = find_repository_inventory_coupling(
             source,
             "tests/test_live_inventory_contract.py",
@@ -500,11 +496,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         self.assertIn("repository inventory path", violations[0][1])
 
     def test_rejects_import_time_read_text(self):
-        source = (
-            "REAL_INVENTORY = (\n"
-            '    REPO_ROOT / "docker-constructor.toml"\n'
-            ").read_text()\n"
-        )
+        source = 'REAL_INVENTORY = (\n    REPO_ROOT / "jigbox.toml"\n).read_text()\n'
         violations = find_repository_inventory_coupling(
             source,
             "tests/test_live_inventory_contract.py",
@@ -512,11 +504,7 @@ class TestAuditDetectsRepresentativeCoupling(unittest.TestCase):
         self.assertEqual(1, len(violations))
 
     def test_rejects_import_time_read_bytes(self):
-        source = (
-            "REAL_INVENTORY = (\n"
-            '    REPO_ROOT / "docker-constructor.toml"\n'
-            ").read_bytes()\n"
-        )
+        source = 'REAL_INVENTORY = (\n    REPO_ROOT / "jigbox.toml"\n).read_bytes()\n'
         violations = find_repository_inventory_coupling(
             source,
             "tests/test_live_inventory_contract.py",
@@ -538,9 +526,7 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
     def test_accepts_temporary_output_named_like_inventory(self):
         # A temp output file that merely shares the filename is not a
         # repository read.
-        source = (
-            'fixture = os.path.join(self._tmpdir.name, "docker-constructor.toml")\n'
-        )
+        source = 'fixture = os.path.join(self._tmpdir.name, "jigbox.toml")\n'
         self.assertEqual(
             [],
             find_repository_inventory_coupling(source, "tests/anything.py"),
@@ -548,7 +534,7 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
 
     def test_accepts_named_live_contract_symbol(self):
         # A pure module-level path binding is the only permitted exception.
-        source = 'REAL_INVENTORY = REPO_ROOT / "docker-constructor.toml"\n'
+        source = 'REAL_INVENTORY = REPO_ROOT / "jigbox.toml"\n'
         self.assertEqual(
             [],
             find_repository_inventory_coupling(
@@ -561,7 +547,7 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
         source = (
             "REAL_INVENTORY = (\n"
             "    Path(__file__).resolve().parents[1]\n"
-            ').joinpath("docker-constructor.toml")\n'
+            ').joinpath("jigbox.toml")\n'
         )
         self.assertEqual(
             [],
@@ -573,7 +559,7 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
 
     def test_live_exception_is_not_a_blanket_file_exemption(self):
         # The same file may not read the inventory another way.
-        source = 'other = load_inventory(ROOT / "docker-constructor.toml")\n'
+        source = 'other = load_inventory(ROOT / "jigbox.toml")\n'
         violations = find_repository_inventory_coupling(
             source,
             "tests/test_live_inventory_contract.py",
@@ -583,7 +569,7 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
 
     def test_accepts_live_handle_used_inside_its_named_scope(self):
         source = (
-            'REAL_INVENTORY = REPO_ROOT / "docker-constructor.toml"\n'
+            'REAL_INVENTORY = REPO_ROOT / "jigbox.toml"\n'
             "class TestLiveInventoryContract(unittest.TestCase):\n"
             "    def test_reads(self):\n"
             "        load_inventory(REAL_INVENTORY)\n"
@@ -600,13 +586,13 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
         source = (
             "class TestLiveNodeMetadataContract(unittest.TestCase):\n"
             "    def test_reads(self):\n"
-            '        load_inventory(_REPO / "docker-constructor.toml")\n'
+            '        load_inventory(_REPO / "jigbox.toml")\n'
         )
         self.assertEqual(
             [],
             find_repository_inventory_coupling(
                 source,
-                "tests/test_constructor_pi_inventory.py",
+                "tests/test_jigbox_pi_inventory.py",
             ),
         )
 
@@ -615,20 +601,20 @@ class TestAuditAcceptsLegitimateSources(unittest.TestCase):
 #: repository inventory denied.
 REPRESENTATIVE_BEHAVIOURAL_TESTS = (
     "tests.test_inventory_fixtures",
-    "tests.test_constructor_launcher.TestRunTransaction",
-    "tests.test_constructor_inventory_runtime.TestClosedRuntimeSchema",
-    "tests.test_constructor_build_materialization.TestBuildArtifactSelection",
+    "tests.test_jigbox_launcher.TestRunTransaction",
+    "tests.test_jigbox_inventory_runtime.TestClosedRuntimeSchema",
+    "tests.test_jigbox_build_materialization.TestBuildArtifactSelection",
     "tests.test_version_effective",
-    "tests.test_constructor_check_updates_acceptance.TestCheckUpdatesAcceptance",
-    "tests.test_constructor_facade.TestInteractiveProgress",
+    "tests.test_jigbox_check_updates_acceptance.TestCheckUpdatesAcceptance",
+    "tests.test_jigbox_facade.TestInteractiveProgress",
     "tests.test_version_visual_boundaries.TestStableFixtureVisualHeaders",
-    "tests.test_constructor_pi_inventory.TestSmokeToolConsistency",
+    "tests.test_jigbox_pi_inventory.TestSmokeToolConsistency",
 )
 
 _DENIAL_HOOK = """\
 import os, sys
 _REPO = os.path.realpath({repo!r})
-_INV = os.path.join(_REPO, "docker-constructor.toml")
+_INV = os.path.join(_REPO, "jigbox.toml")
 
 def _deny(event, args):
     if event != "open":
@@ -663,7 +649,7 @@ _ORIGINAL_COPY_COUPLING = textwrap.dedent("""\
 import shutil, tempfile
 td = tempfile.mkdtemp()
 shutil.copyfile(
-    os.path.join(_REPO, "docker-constructor.toml"),
+    os.path.join(_REPO, "jigbox.toml"),
     os.path.join(td, "copy.toml"),
 )
 print("COPY_SUCCEEDED")
@@ -709,7 +695,7 @@ class TestSubprocessDeniesRepositoryInventoryReads(unittest.TestCase):
     def test_denial_detects_direct_read_coupling(self):
         body = textwrap.dedent("""\
         from pathlib import Path
-        Path(_REPO, "docker-constructor.toml").read_text()
+        Path(_REPO, "jigbox.toml").read_text()
         print("READ_SUCCEEDED")
         """)
         completed = self._run_with_denial(body)

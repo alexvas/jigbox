@@ -13,7 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from docker import constructor_cli
+from docker import jigbox_cli
 from docker.versioning import inventory, local_project_configuration
 from docker.versioning.configuration_document_validation import (
     ConfigurationDocumentError,
@@ -97,8 +97,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         return path
 
     def test_both_fixed_document_roles_route_through_one_boundary(self) -> None:
-        reviewed = self._write("docker-constructor.toml", "schema = 1\n")
-        local = reviewed.with_name("docker-constructor.local.toml")
+        reviewed = self._write("jigbox.toml", "schema = 1\n")
+        local = reviewed.with_name("jigbox.local.toml")
         local.write_text("[cache]\n")
 
         reviewed_document = parse_configuration_document(
@@ -114,7 +114,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         self.assertEqual(local.resolve(), local_document.identity.path)
 
     def test_valid_role_string_is_normalized_to_the_closed_enum(self) -> None:
-        path = self._write("docker-constructor.toml", "schema = 1\n")
+        path = self._write("jigbox.toml", "schema = 1\n")
         for raw, expected in (
             ("reviewed", DocumentRole.REVIEWED),
             ("local", DocumentRole.LOCAL),
@@ -125,7 +125,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
                 self.assertIsInstance(identity.role, DocumentRole)
 
     def test_invalid_role_is_rejected_before_any_parsing(self) -> None:
-        path = self._write("docker-constructor.toml", "schema = 1\n")
+        path = self._write("jigbox.toml", "schema = 1\n")
         for raw in ("other", "local-file", "reviewed-config"):
             with (
                 self.subTest(raw=raw),
@@ -143,7 +143,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_parse_is_called_once_and_malformed_document_returns_no_result(
         self,
     ) -> None:
-        path = self._write("docker-constructor.toml", "not valid = [\n")
+        path = self._write("jigbox.toml", "not valid = [\n")
         identity = DocumentIdentity(DocumentRole.REVIEWED, path)
         with patch(
             "docker.versioning.configuration_document_validation.tomllib.loads",
@@ -154,14 +154,14 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         self.assertEqual(1, loads.call_count)
 
     def test_duplicate_definition_is_rejected_without_lossy_mapping(self) -> None:
-        path = self._write("docker-constructor.local.toml", "value = 1\nvalue = 2\n")
+        path = self._write("jigbox.local.toml", "value = 1\nvalue = 2\n")
         with self.assertRaises(ConfigurationDocumentError) as raised:
             parse_configuration_document(DocumentIdentity(DocumentRole.LOCAL, path))
         self.assertEqual("malformed_toml", raised.exception.classification)
 
     def test_syntax_error_exposes_only_typed_safe_fields(self) -> None:
         secret = "super-secret-token"
-        path = self._write("docker-constructor.toml", f"value = {secret}\n")
+        path = self._write("jigbox.toml", f"value = {secret}\n")
         with self.assertRaises(ConfigurationDocumentError) as raised:
             parse_configuration_document(DocumentIdentity(DocumentRole.REVIEWED, path))
         error = raised.exception
@@ -180,7 +180,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_invalid_encoding_has_no_fabricated_coordinates_or_exception_chain(
         self,
     ) -> None:
-        path = self._write("docker-constructor.toml", "placeholder")
+        path = self._write("jigbox.toml", "placeholder")
         path.write_bytes(b"\xff")
         with self.assertRaises(ConfigurationDocumentError) as raised:
             parse_configuration_document(DocumentIdentity(DocumentRole.REVIEWED, path))
@@ -193,7 +193,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_schema_error_has_only_document_identity_classification_and_field(
         self,
     ) -> None:
-        path = self._write("docker-constructor.local.toml", "[cache]\ndir = 42\n")
+        path = self._write("jigbox.local.toml", "[cache]\ndir = 42\n")
         error = project_schema_error(
             DocumentIdentity(DocumentRole.LOCAL, path), "cache.dir"
         )
@@ -217,7 +217,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_unknown_classification_is_rejected_before_publication(self) -> None:
         identity = DocumentIdentity(
             DocumentRole.REVIEWED,
-            self._write("docker-constructor.toml", "schema = 1\n"),
+            self._write("jigbox.toml", "schema = 1\n"),
         )
         with self.assertRaises(ValueError):
             ConfigurationDocumentError(
@@ -227,7 +227,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_secret_like_classification_cannot_be_published_or_rendered(self) -> None:
         identity = DocumentIdentity(
             DocumentRole.REVIEWED,
-            self._write("docker-constructor.toml", "schema = 1\n"),
+            self._write("jigbox.toml", "schema = 1\n"),
         )
         published: ConfigurationDocumentError | None = None
         with self.assertRaises(ValueError):
@@ -241,8 +241,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_actual_reviewed_and_local_loaders_route_once_with_closed_identity(
         self,
     ) -> None:
-        reviewed = self._write("docker-constructor.toml", "schema = 99\n")
-        local = reviewed.with_name("docker-constructor.local.toml")
+        reviewed = self._write("jigbox.toml", "schema = 99\n")
+        local = reviewed.with_name("jigbox.local.toml")
         local.write_text("[cache]\n")
         identities: list[DocumentIdentity] = []
 
@@ -287,9 +287,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         self.assertEqual([], missing)
 
     def test_representative_owner_failures_publish_paths_not_values(self) -> None:
-        valid = (
-            Path(__file__).resolve().parents[1] / "docker-constructor.toml"
-        ).read_text()
+        valid = (Path(__file__).resolve().parents[1] / "jigbox.toml").read_text()
         reviewed_cases = (
             (valid.replace("schema = 1", "schema = 77", 1), "schema", "77"),
             (valid + "\n[stages.legacy]\nvalue = 1\n", "stages", "legacy"),
@@ -297,7 +295,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         )
         for content, field, rejected in reviewed_cases:
             with self.subTest(field=field):
-                path = self._write("docker-constructor.toml", content)
+                path = self._write("jigbox.toml", content)
                 with self.assertRaises(ConfigurationDocumentError) as raised:
                     inventory.load_inventory(path)
                 self.assertEqual(field, raised.exception.field)
@@ -305,8 +303,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
                 self.assertNotIn(rejected, message)
 
     def test_actual_owner_schema_errors_are_safe_and_typed(self) -> None:
-        reviewed = self._write("docker-constructor.toml", "schema = 99\n")
-        local = reviewed.with_name("docker-constructor.local.toml")
+        reviewed = self._write("jigbox.toml", "schema = 99\n")
+        local = reviewed.with_name("jigbox.local.toml")
         local.write_text("[cache]\ndir = 42\n")
         cases = (
             (
@@ -349,14 +347,12 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
 
     def test_invalid_override_constraint_is_projected_without_the_secret(self) -> None:
         sentinel = "sentinel-secret-constraint-value"
-        source = (
-            Path(__file__).resolve().parents[1] / "docker-constructor.toml"
-        ).read_text()
+        source = (Path(__file__).resolve().parents[1] / "jigbox.toml").read_text()
         poisoned = source.replace(
             'constraint = ">=3.14.6"', f'constraint = "{sentinel}"', 1
         )
         self.assertNotEqual(source, poisoned)
-        path = self._write("docker-constructor.toml", poisoned)
+        path = self._write("jigbox.toml", poisoned)
         with self.assertRaises(ConfigurationDocumentError) as raised:
             inventory.load_inventory(path)
         error = raised.exception
@@ -376,15 +372,13 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_contradictory_override_constraint_is_projected_to_typed_field(
         self,
     ) -> None:
-        source = (
-            Path(__file__).resolve().parents[1] / "docker-constructor.toml"
-        ).read_text()
+        source = (Path(__file__).resolve().parents[1] / "jigbox.toml").read_text()
         contradictory = ">=2.0.0,<1.0.0"
         poisoned = source.replace(
             'constraint = ">=3.14.6"', f'constraint = "{contradictory}"', 1
         )
         self.assertNotEqual(source, poisoned)
-        path = self._write("docker-constructor.toml", poisoned)
+        path = self._write("jigbox.toml", poisoned)
         with self.assertRaises(ConfigurationDocumentError) as raised:
             inventory.load_inventory(path)
         error = raised.exception
@@ -399,13 +393,11 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         self.assertNotIn(contradictory, str(error))
 
     def test_raw_version_owner_error_is_projected_to_typed_field(self) -> None:
-        source = (
-            Path(__file__).resolve().parents[1] / "docker-constructor.toml"
-        ).read_text()
+        source = (Path(__file__).resolve().parents[1] / "jigbox.toml").read_text()
         rejected = "3.14.0"
         poisoned = source.replace('version = "3.14.7"', f'version = "{rejected}"', 1)
         self.assertNotEqual(source, poisoned)
-        path = self._write("docker-constructor.toml", poisoned)
+        path = self._write("jigbox.toml", poisoned)
         with self.assertRaises(ConfigurationDocumentError) as raised:
             inventory.load_inventory(path)
         error = raised.exception
@@ -419,7 +411,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
 
     def test_malformed_toml_secret_is_not_reachable_from_traceback_locals(self) -> None:
         path = self._write(
-            "docker-constructor.toml",
+            "jigbox.toml",
             'secret_value = "' + _MALFORMED_SECRET + '"\nbroken = [\n',
         )
         with self.assertRaises(ConfigurationDocumentError) as raised:
@@ -432,8 +424,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         self,
     ) -> None:
         path = self._write(
-            "docker-constructor.toml",
-            (_REPO_ROOT / "docker-constructor.toml")
+            "jigbox.toml",
+            (_REPO_ROOT / "jigbox.toml")
             .read_text()
             .replace(
                 'version = "3.14.7"',
@@ -450,10 +442,10 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
 
     def test_cli_presentation_cannot_render_parser_source(self) -> None:
         secret = "do-not-publish-this-token"
-        reviewed = self._write("docker-constructor.toml", f"secret = {secret}\n")
+        reviewed = self._write("jigbox.toml", f"secret = {secret}\n")
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            status = constructor_cli.main(
+            status = jigbox_cli.main(
                 ["--project-directory", str(reviewed.parent), "validate"]
             )
         rendered = out.getvalue() + err.getvalue()
@@ -465,7 +457,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
 
     def test_integrated_project_gate_releases_no_partial_configuration(self) -> None:
         valid_reviewed = (
-            Path(__file__).resolve().parents[1] / "docker-constructor.toml"
+            Path(__file__).resolve().parents[1] / "jigbox.toml"
         ).read_text()
         cases = (
             (valid_reviewed, "value = [\n", DocumentRole.LOCAL),
@@ -478,10 +470,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         )
         for reviewed_text, local_text, role in cases:
             with self.subTest(role=role):
-                reviewed = self._write("docker-constructor.toml", reviewed_text)
-                reviewed.with_name("docker-constructor.local.toml").write_text(
-                    local_text
-                )
+                reviewed = self._write("jigbox.toml", reviewed_text)
+                reviewed.with_name("jigbox.local.toml").write_text(local_text)
                 with patch(
                     "docker.versioning.inventory.validate_configuration_documents",
                     wraps=validate_configuration_documents,
@@ -497,7 +487,7 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         from docker.versioning.build_orchestration import BuildRequest, plan_build
 
         valid_reviewed = (
-            Path(__file__).resolve().parents[1] / "docker-constructor.toml"
+            Path(__file__).resolve().parents[1] / "jigbox.toml"
         ).read_text()
         cases = (
             (valid_reviewed, "value = [\n"),
@@ -506,10 +496,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
         )
         for reviewed_text, local_text in cases:
             with self.subTest(local=local_text):
-                reviewed = self._write("docker-constructor.toml", reviewed_text)
-                reviewed.with_name("docker-constructor.local.toml").write_text(
-                    local_text
-                )
+                reviewed = self._write("jigbox.toml", reviewed_text)
+                reviewed.with_name("jigbox.local.toml").write_text(local_text)
                 effects: list[str] = []
                 request = BuildRequest(
                     inventory_path=str(reviewed),
@@ -537,8 +525,8 @@ class TestConfigurationDocumentValidation(unittest.TestCase):
     def test_release_gate_runs_no_owner_or_effect_when_any_document_is_invalid(
         self,
     ) -> None:
-        reviewed = self._write("docker-constructor.toml", "schema = 1\n")
-        local = reviewed.with_name("docker-constructor.local.toml")
+        reviewed = self._write("jigbox.toml", "schema = 1\n")
+        local = reviewed.with_name("jigbox.local.toml")
         local.write_text("value = [\n")
         effects: list[str] = []
 

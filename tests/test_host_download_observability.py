@@ -88,7 +88,7 @@ _REVIEWED_ARTIFACT_NAMES = ("rustup", "uv", "rtk", "fd")
 
 
 def _projection():
-    inventory = load_inventory(_REPO / "docker-constructor.toml")
+    inventory = load_inventory(_REPO / "jigbox.toml")
     return resolve_build_projection(inventory.build, {}, platform="linux-amd64")
 
 
@@ -217,7 +217,7 @@ class _ProjectFixture(unittest.TestCase):
         ):
             return materialize_build_artifacts(
                 object(),
-                constructor_project_root=self.project,
+                jigbox_project_root=self.project,
                 cache_root=self.cache,
                 transport=transport,
                 event_sink=sink,

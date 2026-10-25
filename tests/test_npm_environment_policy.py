@@ -368,7 +368,7 @@ class TestPolicyRendering(unittest.TestCase):
         import docker.versioning.inventory as inventory_module
         import docker.versioning.model as model_module
 
-        toml = Path(__file__).resolve().parents[1] / "docker-constructor.toml"
+        toml = Path(__file__).resolve().parents[1] / "jigbox.toml"
         toml_text = toml.read_text()
         for key in (
             "fetch_timeout",

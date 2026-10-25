@@ -38,7 +38,7 @@ from pathlib import Path
 from unittest import mock
 
 import docker.npm_environment.streaming as _streaming_module
-from docker.constructor_cli import CommandRequest, _real_dispatcher, _render
+from docker.jigbox_cli import CommandRequest, _real_dispatcher, _render
 from docker.npm_environment import (
     AssemblyTimeoutError,
     LockedNpmError,
@@ -73,7 +73,6 @@ from docker.versioning.build_orchestration import (  # noqa: E402
     BuildResult,
     _host_failure_context,
 )
-from docker.versioning.constructor_project import ConstructorProject  # noqa: E402
 from docker.versioning.diagnostic_projection import REDACTED_PATH_MARKER  # noqa: E402
 from docker.versioning.dispatch_types import ExitKind  # noqa: E402
 from docker.versioning.host_presentation import (  # noqa: E402
@@ -84,6 +83,7 @@ from docker.versioning.host_presentation import (  # noqa: E402
     PresentationSelection,
     format_failure_report,
 )
+from docker.versioning.jigbox_project import JigboxProject  # noqa: E402
 from docker.versioning.model import NetworkUrlDisplay  # noqa: E402
 from docker.versioning.npm_diagnostic_stream import (  # noqa: E402
     NpmDiagnosticStream,
@@ -280,7 +280,7 @@ def _render_json_failure(testcase, error):
     )
     request = CommandRequest(
         command="build",
-        constructor_project=ConstructorProject(Path.cwd().resolve()),
+        jigbox_project=JigboxProject(Path.cwd().resolve()),
         output="json",
         verbose=False,
         color="never",
@@ -619,7 +619,7 @@ class TestFailureContextChannels(unittest.TestCase):
                 )
                 request = CommandRequest(
                     command="build",
-                    constructor_project=ConstructorProject(Path.cwd().resolve()),
+                    jigbox_project=JigboxProject(Path.cwd().resolve()),
                     output="json",
                     verbose=False,
                     color="never",
@@ -1321,12 +1321,12 @@ class _InterruptionBoundaryBase(unittest.TestCase):
         self.cache = root / "cache"
         self.cache.mkdir(mode=0o700)
         os.chmod(self.cache, 0o700)
-        self.inventory = self.project / "docker-constructor.toml"
+        self.inventory = self.project / "jigbox.toml"
         self.inventory.write_bytes(INVENTORY_PATH.read_bytes())
         (self.project / "Dockerfile").write_text("FROM scratch\n")
 
     def _write_local(self, mode, *, host_heartbeat: str = "off") -> None:
-        (self.project / "docker-constructor.local.toml").write_text(
+        (self.project / "jigbox.local.toml").write_text(
             f'[cache]\ndir = "{self.cache}"\n'
             f'[output]\nhost_heartbeat = "{host_heartbeat}"\n'
             f'network_url_display = "{mode.value}"\n'
@@ -1348,7 +1348,7 @@ class _InterruptionBoundaryBase(unittest.TestCase):
         stdout_stream=None,
         stderr_stream=None,
     ):
-        from docker import constructor_cli
+        from docker import jigbox_cli
         from tests.build_test_support import (
             digest_valid_selected_artifacts,
             publish_digest_valid_artifacts,
@@ -1358,7 +1358,7 @@ class _InterruptionBoundaryBase(unittest.TestCase):
         out = stdout_stream if stdout_stream is not None else io.StringIO()
         err = stderr_stream if stderr_stream is not None else io.StringIO()
         created: list[object] = []
-        real_make = constructor_cli._make_presentation_session
+        real_make = jigbox_cli._make_presentation_session
 
         def recording_make(policy, *, text_output, stderr_is_tty):
             if session_factory is not None:
@@ -1398,7 +1398,7 @@ class _InterruptionBoundaryBase(unittest.TestCase):
                 return_value={},
             ),
             mock.patch.object(
-                constructor_cli,
+                jigbox_cli,
                 "_make_presentation_session",
                 side_effect=recording_make,
             ),
@@ -1406,7 +1406,7 @@ class _InterruptionBoundaryBase(unittest.TestCase):
             redirect_stderr(err),
         ):
             with self.assertRaises(KeyboardInterrupt) as raised:
-                constructor_cli.main(
+                jigbox_cli.main(
                     [
                         "--project-directory",
                         str(self.project),
@@ -1429,7 +1429,7 @@ class TestInterruptionEndToEnd(_InterruptionBoundaryBase):
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_text_interruption_reports_selected_tail_once(self):
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         for mode, expected in EXPECTED.items():
             with self.subTest(mode=mode):
@@ -1442,7 +1442,7 @@ class TestInterruptionEndToEnd(_InterruptionBoundaryBase):
                 self.assertFalse(
                     getattr(
                         self.last_interruption,
-                        constructor_cli.INTERRUPTION_REPORT_OWNED_ATTR,
+                        jigbox_cli.INTERRUPTION_REPORT_OWNED_ATTR,
                         False,
                     )
                 )
@@ -1490,7 +1490,7 @@ class TestInterruptionEndToEnd(_InterruptionBoundaryBase):
     )
     def test_orchestration_interruption_preserves_context_and_cleanup(self):
         from docker.versioning.build_cache import (
-            acquire_constructor_project_build_lock,
+            acquire_jigbox_project_build_lock,
         )
         from docker.versioning.build_orchestration import (
             BuildRequest,
@@ -1540,7 +1540,7 @@ class TestInterruptionEndToEnd(_InterruptionBoundaryBase):
                 context = describe_host_failure(exc)
                 self.assertEqual(expected.strip(), context.tail)
                 # Interruption cleanup still released the build lock.
-                with acquire_constructor_project_build_lock(
+                with acquire_jigbox_project_build_lock(
                     self.project,
                     cache_root=self.cache,
                 ):
@@ -1631,10 +1631,10 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
 
     def _assert_build_lock_released(self):
         from docker.versioning.build_cache import (
-            acquire_constructor_project_build_lock,
+            acquire_jigbox_project_build_lock,
         )
 
-        with acquire_constructor_project_build_lock(
+        with acquire_jigbox_project_build_lock(
             self.project,
             cache_root=self.cache,
         ):
@@ -1644,7 +1644,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_healthy_session_owns_the_report_exactly_once(self):
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         mode = NetworkUrlDisplay.HOST_PATH
         renderer = _ScriptedRenderer()
@@ -1663,7 +1663,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         self.assertTrue(
             getattr(
                 self.last_interruption,
-                constructor_cli.INTERRUPTION_REPORT_OWNED_ATTR,
+                jigbox_cli.INTERRUPTION_REPORT_OWNED_ATTR,
                 False,
             )
         )
@@ -1677,7 +1677,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_failed_renderer_never_falls_back_or_retries(self):
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         mode = NetworkUrlDisplay.EXACT
         renderer = _ScriptedRenderer(fail_marker=self.LABEL)
@@ -1692,7 +1692,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         self.assertTrue(
             getattr(
                 self.last_interruption,
-                constructor_cli.INTERRUPTION_REPORT_OWNED_ATTR,
+                jigbox_cli.INTERRUPTION_REPORT_OWNED_ATTR,
                 False,
             )
         )
@@ -1731,7 +1731,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_broken_text_output_still_propagates_the_interruption(self):
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         # Sessionless text reporting writes directly to stderr; a broken
         # stream must not replace the original interruption.
@@ -1745,7 +1745,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         self.assertFalse(
             getattr(
                 self.last_interruption,
-                constructor_cli.INTERRUPTION_REPORT_OWNED_ATTR,
+                jigbox_cli.INTERRUPTION_REPORT_OWNED_ATTR,
                 False,
             )
         )
@@ -1754,7 +1754,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_broken_json_output_still_propagates_the_interruption(self):
-        from docker import constructor_cli
+        from docker import jigbox_cli
 
         # JSON reporting writes the structured document to stdout; a broken
         # stream must not replace the original interruption.
@@ -1769,7 +1769,7 @@ class TestInterruptionPresentationOwnership(_InterruptionBoundaryBase):
         self.assertFalse(
             getattr(
                 self.last_interruption,
-                constructor_cli.INTERRUPTION_REPORT_OWNED_ATTR,
+                jigbox_cli.INTERRUPTION_REPORT_OWNED_ATTR,
                 False,
             )
         )
