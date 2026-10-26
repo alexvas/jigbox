@@ -9,6 +9,8 @@ import pytest
 import docker.process as process
 from tests.test_process_single_collection import Child, collect, launch, settle
 
+pytestmark = pytest.mark.process_time
+
 
 def info(error, kind="ORDINARY", phase="ACTION", stream=None):
     assert hasattr(process, "FailureInfo"), "missing explicit failure transport"
@@ -466,6 +468,7 @@ def test_clean_eof_is_not_deferred_or_revised_by_sibling_failure(monkeypatch):
         settle(owner)
 
 
+@pytest.mark.real_process_time
 def test_aborted_live_descriptor_reader_retains_owner_until_barrier(monkeypatch):
     entered, resume = threading.Event(), threading.Event()
     original = process.OwnedProcess._read_chunk
@@ -661,7 +664,7 @@ def test_policy_coordination_failure_never_skips_reap_or_independent_release(
     [RuntimeError("observation setter"), SystemExit("observation setter")],
 )
 def test_refused_cleanup_attribute_cannot_replace_first_interruption(
-    monkeypatch, source, close_error, setter_error
+    monkeypatch, source, close_error, setter_error, process_stage_pause
 ):
     attempts = []
 

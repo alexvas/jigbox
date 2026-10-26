@@ -150,25 +150,25 @@ Deliverables: four reference migrations, scheduler-independence regressions and 
 
 ### RED
 
-- [ ] 4.1 Establish deterministic negative probes for the four reference proof obligations; completion criterion: locally recorded probes detect respectively scheduler-charged stage expiry, frozen-policy stage omission under a real-clock mutation, incorrect supervisor timeout charging, and interrupted-join budget restart/double charging. Use barriers or temporary mutations; identify the expected assertion for each and do not rely on a flaky run.
+- [x] 4.1 Establish deterministic negative probes for the four reference proof obligations; completion criterion: locally recorded probes detect respectively scheduler-charged stage expiry, frozen-policy stage omission under a real-clock mutation, incorrect supervisor timeout charging, and interrupted-join budget restart/double charging. Use barriers or temporary mutations; identify the expected assertion for each and do not rely on a flaky run.
 
 ### GREEN
 
-- [ ] 4.2 Replace `Clock` and equivalent time patches in `tests/test_process_stop_policy.py` with shared support; completion criterion: FOCUSED on that file passes with unchanged stage-deadline arithmetic, immediate progression and complete action-sequence assertions.
-- [ ] 4.3 Replace `_policy_time` internals in `tests/test_process_compatibility_action_gate.py` with shared support; completion criterion: FOCUSED on that file passes with unchanged failure authority, action calls, repeat cleanup and worker-settlement assertions.
-- [ ] 4.4 Replace supervisor progression in `tests/test_npm_environment_phase4_lifecycle.py` with shared support; completion criterion: FOCUSED on that file passes and preserves the original requested-interval and deadline assertions.
-- [ ] 4.5 Replace interrupted-join clock accounting in `tests/enforcement/test_ci_lifecycle_scheduling.py` with shared support; completion criterion: FOCUSED on that file passes with unchanged partial-expenditure, remaining-budget and repeat-observation assertions.
-- [ ] 4.6 Add or adapt targeted regressions under `tests/enforcement/` for scheduler independence; completion criterion: each probe from 4.1 passes on the migrated source and rejects its recorded temporary defect, with all mutations removed afterward.
-- [ ] 4.7 Align `docs/testing.md` examples with the four migrated mechanisms; completion criterion: each documented example points to an existing passing test and uses the actual helper API rather than pseudocode presented as executable code.
+- [x] 4.2 Replace `Clock` and equivalent time patches in `tests/test_process_stop_policy.py` with shared support; completion criterion: FOCUSED on that file passes with unchanged stage-deadline arithmetic, immediate progression and complete action-sequence assertions.
+- [x] 4.3 Replace `_policy_time` internals in `tests/test_process_compatibility_action_gate.py` with shared support; completion criterion: FOCUSED on that file passes with unchanged failure authority, action calls, repeat cleanup and worker-settlement assertions.
+- [x] 4.4 Replace supervisor progression in `tests/test_npm_environment_phase4_lifecycle.py` with shared support; completion criterion: FOCUSED on that file passes and preserves the original requested-interval and deadline assertions.
+- [x] 4.5 Replace interrupted-join clock accounting in `tests/enforcement/test_ci_lifecycle_scheduling.py` with shared support; completion criterion: FOCUSED on that file passes with unchanged partial-expenditure, remaining-budget and repeat-observation assertions.
+- [x] 4.6 Add or adapt targeted regressions under `tests/enforcement/` for scheduler independence; completion criterion: each probe from 4.1 passes on the migrated source and rejects its recorded temporary defect, with all mutations removed afterward.
+- [x] 4.7 Align `docs/testing.md` examples with the four migrated mechanisms; completion criterion: each documented example points to an existing passing test and uses the actual helper API rather than pseudocode presented as executable code.
 
 ### INTROSPECT
 
-- [ ] 4.8 Review the four migrations and their inventory rows; completion criterion: the local review confirms preserved proof obligations, identifies real versus logical waits explicitly and reports no surviving equivalent local clock implementation at these reference sites.
+- [x] 4.8 Review the four migrations and their inventory rows; completion criterion: the local review confirms preserved proof obligations, identifies real versus logical waits explicitly and reports no surviving equivalent local clock implementation at these reference sites.
 
 ### VALIDATE
 
-- [ ] 4.9 Run FOCUSED with all four reference files and `tests/test_clock_support.py`; completion criterion: actual exit 0 with expanded command and results recorded.
-- [ ] 4.10 Run GATE; completion criterion: actual exit 0 on the completed reference-migration state.
+- [x] 4.9 Run FOCUSED with all four reference files and `tests/test_clock_support.py`; completion criterion: actual exit 0 with expanded command and results recorded.
+- [x] 4.10 Run GATE; completion criterion: actual exit 0 on the completed reference-migration state.
 
 ## 5. P5 — Process policy and lifecycle migrations
 
@@ -176,26 +176,26 @@ Deliverables: eligible process migrations, restored original matrix budgets and 
 
 ### RED
 
-- [ ] 5.1 Establish negative probes for each distinct process timing mechanism selected by the inventory; completion criterion: a probe table links every selected mechanism to a deterministic failed assertion under scheduler-time contamination, omitted advancement or incorrect barrier ordering. Include the original fault matrix at its original budgets; do not count an unrelated exception as RED.
+- [x] 5.1 Establish negative probes for each distinct process timing mechanism selected by the inventory; completion criterion: a probe table links every selected mechanism to a deterministic failed assertion under scheduler-time contamination, omitted advancement or incorrect barrier ordering. Include the original fault matrix at its original budgets; do not count an unrelated exception as RED.
 
 ### GREEN
 
-- [ ] 5.2 Migrate `test_each_action_boundary_preserves_primary_and_independent_release` to shared support and restore its original budgets; completion criterion: FOCUSED on `tests/test_process_stop_policy_faults.py` passes every matrix case with 0.01/0.01-second stages, 0.025 reserve and 0.08 grace, preserving exact action calls, observer repair and independent release.
-- [ ] 5.3 Migrate the remaining eligible immediate fault matrices in `tests/test_process_stop_policy_faults.py`; completion criterion: its inventory rows and FOCUSED result show all selected cases preserve error identity, precedence and repeat-cleanup assertions.
-- [ ] 5.4 Migrate eligible strict-action transport cases in `tests/test_process_strict_actions_and_reporting.py`; completion criterion: FOCUSED on that file passes with unchanged selected failure kind/phase/identity, exact required starts and sole/independent release assertions.
-- [ ] 5.5 Migrate eligible fake-child deadline cases in process/lifecycle files assigned to P5; completion criterion: each assigned inventory row names the preserved deadline/progress assertion and has a passing FOCUSED result for its whole file.
-- [ ] 5.6 Migrate eligible captured-helper scenarios assigned to P5; completion criterion: FOCUSED on `tests/test_process_captured_action_faults.py` passes, and selected rows retain owner identity, handoff, operation-plus-close/interruption precedence and same-continuation late settlement without adding a second timeline.
-- [ ] 5.7 Replace selected process coordination sleeps with explicit entry/publication barriers; completion criterion: assigned `barrier-coordination` rows have a passing whole-file FOCUSED result, and failure-path tests show barriers are released and participating workers settle.
-- [ ] 5.8 Document process-specific pending-action and multiple-owner examples in `docs/testing.md`; completion criterion: examples map to passing migrated tests and explicitly identify which scenario step advances shared time and which barrier releases pending work.
+- [x] 5.2 Migrate `test_each_action_boundary_preserves_primary_and_independent_release` to shared support and restore its original budgets; completion criterion: FOCUSED on `tests/test_process_stop_policy_faults.py` passes every matrix case with 0.01/0.01-second stages, 0.025 reserve and 0.08 grace, preserving exact action calls, observer repair and independent release.
+- [x] 5.3 Migrate the remaining eligible immediate fault matrices in `tests/test_process_stop_policy_faults.py`; completion criterion: its inventory rows and FOCUSED result show all selected cases preserve error identity, precedence and repeat-cleanup assertions.
+- [x] 5.4 Migrate eligible strict-action transport cases in `tests/test_process_strict_actions_and_reporting.py`; completion criterion: FOCUSED on that file passes with unchanged selected failure kind/phase/identity, exact required starts and sole/independent release assertions.
+- [x] 5.5 Migrate eligible fake-child deadline cases in process/lifecycle files assigned to P5; completion criterion: each assigned inventory row names the preserved deadline/progress assertion and has a passing FOCUSED result for its whole file.
+- [x] 5.6 Migrate eligible captured-helper scenarios assigned to P5; completion criterion: FOCUSED on `tests/test_process_captured_action_faults.py` passes, and selected rows retain owner identity, handoff, operation-plus-close/interruption precedence and same-continuation late settlement without adding a second timeline.
+- [x] 5.7 Replace selected process coordination sleeps with explicit entry/publication barriers; completion criterion: assigned `barrier-coordination` rows have a passing whole-file FOCUSED result, and failure-path tests show barriers are released and participating workers settle.
+- [x] 5.8 Document process-specific pending-action and multiple-owner examples in `docs/testing.md`; completion criterion: examples map to passing migrated tests and explicitly identify which scenario step advances shared time and which barrier releases pending work.
 
 ### INTROSPECT
 
-- [ ] 5.9 Review process migration coverage and cleanup safety; completion criterion: every P5 row is migrated or has a test-specific permitted retention reason, all original proof obligations are mapped to assertions and the local review confirms no increased policy budgets, weakened assertions, independent child cleanup or lost real integration tests.
+- [x] 5.9 Review process migration coverage and cleanup safety; completion criterion: every P5 row is migrated or has a test-specific permitted retention reason, all original proof obligations are mapped to assertions and the local review confirms no increased policy budgets, weakened assertions, independent child cleanup or lost real integration tests.
 
 ### VALIDATE
 
-- [ ] 5.10 Run FOCUSED on every file changed by P5, with explicit paths from the inventory; completion criterion: actual exit 0 and a recorded file list covering every P5 migration and negative probe restored to valid source.
-- [ ] 5.11 Run GATE; completion criterion: actual exit 0 on the completed process-migration state.
+- [x] 5.10 Run FOCUSED on every file changed by P5, with explicit paths from the inventory; completion criterion: actual exit 0 and a recorded file list covering every P5 migration and negative probe restored to valid source.
+- [x] 5.11 Run GATE; completion criterion: actual exit 0 on the completed process-migration state.
 
 ## 6. P6 — Dispatcher callback and drain policy
 

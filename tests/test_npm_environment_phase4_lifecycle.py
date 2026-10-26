@@ -10,9 +10,9 @@ import sys
 import threading
 import time
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
+import docker.process as process
 from docker.filesystem.descriptors import OwnedDescriptor
 from docker.filesystem.operations import PosixDescriptorOps
 from docker.npm_environment.lifecycle import LifecyclePolicy, run_captured
@@ -25,6 +25,7 @@ from docker.process import (
     StopStage,
     StreamOutcome,
 )
+from tests.clock_support import ManualClock, module_clock, owner_waits
 from tests.test_process_lifecycle import workers
 
 
@@ -197,32 +198,31 @@ class TestDeadlineSupervisor(unittest.TestCase):
 
     def test_deadline_shorter_than_poll_interval_is_not_delayed(self):
         proc = _RunningProcess()
-        clock, waits = [0.0], []
+        clock = ManualClock()
         start_supervisor = OwnedProcess._start_supervisor
+        attached = None
 
-        def supervise(owner):
-            wait = owner._request.wait
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(module_clock(process, clock))
 
-            def tick(timeout=None):
-                if owner._supervising and not owner._requested:
-                    waits.append(timeout)
-                    clock[0] += timeout
-                    return wait(0)
-                return wait(timeout)
+            def supervise(owner):
+                nonlocal attached
+                # Set `_launched_at` and `_supervising` before attaching the
+                # modelled wait: the continuation's pre-supervision readiness
+                # polls are real synchronization, not deadline-policy time.
+                start_supervisor(owner)
+                attached = stack.enter_context(
+                    owner_waits(
+                        owner,
+                        clock,
+                        modelled=("_request", "supervisor-poll"),
+                    )
+                )
 
-            owner._request.wait = tick
-            start_supervisor(owner)
-
-        owner = None
-        # Advance only requested supervisor waits: OS dispatch and interpreter
-        # startup are not deadline-policy time or a real-time scheduling SLA.
-        with (
-            mock.patch(
-                "docker.process.time",
-                SimpleNamespace(monotonic=lambda: clock[0], sleep=time.sleep),
-            ),
-            mock.patch.object(OwnedProcess, "_start_supervisor", supervise),
-        ):
+            stack.enter_context(
+                mock.patch.object(OwnedProcess, "_start_supervisor", supervise)
+            )
+            owner = None
             try:
                 owner = OwnedProcess.launch(
                     ["client"],
@@ -232,9 +232,13 @@ class TestDeadlineSupervisor(unittest.TestCase):
                 )
                 result = owner.capture()
                 self.assertTrue(result.timed_out and proc.terminated)
+                assert attached is not None
+                waits = list(attached.modelled_waits[0].charged)
                 self.assertTrue(waits)
+                self.assertEqual(waits, [0.01] * len(waits))
                 self.assertTrue(all(interval <= 0.02 for interval in waits))
                 self.assertLess(sum(waits), 0.12)
+                self.assertEqual(clock.elapsed(), 0.02)
                 self.assertTrue(owner.wait_cleanup(1).complete)
             finally:
                 if owner is not None:

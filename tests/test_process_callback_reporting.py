@@ -11,6 +11,8 @@ import docker.process as process
 from docker.process import OwnedProcess, ProcessResult
 from tests.test_process_stream_outcomes import Child, Pipe, enums, launch
 
+pytestmark = pytest.mark.process_time
+
 
 class Unrenderable(ValueError):
     def __str__(self):

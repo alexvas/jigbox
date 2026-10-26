@@ -12,7 +12,10 @@ import docker.process as process
 from docker.npm_environment import lifecycle, streaming
 from tests import test_npm_environment_phase4_lifecycle as lifecycle_fixture
 from tests import test_process_compatibility_action_gate as action_fixture
+from tests import test_process_stop_policy as stop_fixture
+from tests import test_process_stop_policy_faults as faults_fixture
 from tests import test_retained_tail_phase6 as renderer_fixture
+from tests.clock_support import ManualClock, ModelledWait, join_budget, module_clock
 
 
 @pytest.mark.parametrize(
@@ -188,7 +191,7 @@ def test_normal_dispatcher_interrupted_join_keeps_original_bound(
     primary = primary_type("operation") if primary_type is not None else None
     failure = join_type("bounded join interruption")
     callback_entered, release = threading.Event(), threading.Event()
-    clock = [0.0]
+    clock = ManualClock()
     start, join = threading.Thread.start, threading.Thread.join
     initialize = streaming.SinkDispatcher.__init__
     coordinated_join = streaming._ThreadStartup.join
@@ -215,8 +218,9 @@ def test_normal_dispatcher_interrupted_join_keeps_original_bound(
             attempts.append(True)
             assert callback_entered.wait(5)
             assert thread.is_alive()
-            clock[0] += 0.02  # Time already spent in the initial join attempt.
-            raise failure
+            budget.interrupt_after(
+                0.02, failure
+            )  # Already spent in the first join attempt.
         return join(thread, *args, **kwargs)
 
     def observe_owner(owner, *args, **kwargs):
@@ -230,7 +234,7 @@ def test_normal_dispatcher_interrupted_join_keeps_original_bound(
                     assert timeout is not None and timeout > 0
                     waits.append(timeout)
                     result = wait(timeout)
-                    clock[0] += timeout
+                    budget.charge_poll(timeout)
                     return result
 
                 monkeypatch.setattr(poll, "wait", bounded_wait)
@@ -240,37 +244,45 @@ def test_normal_dispatcher_interrupted_join_keeps_original_bound(
         dispatchers.append(dispatcher)
         return finish(dispatcher)
 
-    monkeypatch.setattr(streaming, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(streaming.SinkDispatcher, "__init__", initialize_bounded)
     monkeypatch.setattr(streaming.SinkDispatcher, "finish", finalize)
     monkeypatch.setattr(streaming._ThreadStartup, "join", observe_owner)
     monkeypatch.setattr(threading.Thread, "start", start_worker)
     monkeypatch.setattr(threading.Thread, "join", interrupt_join)
     chunks = iter((b"callback payload\n", b""))
-    try:
-        with pytest.raises(BaseException) as raised:
-            streaming.collect_streams(
-                stdout_read=lambda size: next(chunks, b""),
-                stderr_read=lambda size: b"",
-                sink=sink,
-            )
-        assert raised.value is (primary if primary is not None else failure)
-        if primary is not None:
-            assert any("bounded join interruption" in n for n in primary.__notes__)
-        assert waits and sum(waits) == pytest.approx(0.03)
-        assert clock[0] == pytest.approx(0.05)
-        assert dispatchers[0].is_alive()  # Arbitrary callback remains blocked.
-        assert dispatchers[0].truncation_notice() == streaming.TRUNCATION_NOTICE
-        before = (len(attempts), len(waits))
-        assert owners[0].join(100) == (failure,)  # No new deadline on observation.
-        dispatchers[0].finish()
-        assert (len(attempts), len(waits)) == before == (1, len(waits))
-        assert hasattr(raised.value, "retained_capture")
-    finally:
-        release.set()
-        for thread in threads:
-            join(thread, 5)
-            assert thread._os_thread_handle.is_done()
+    with (
+        module_clock(streaming, clock),
+        join_budget(clock, total=0.05, label="dispatcher join") as budget,
+    ):
+        try:
+            with pytest.raises(BaseException) as raised:
+                streaming.collect_streams(
+                    stdout_read=lambda size: next(chunks, b""),
+                    stderr_read=lambda size: b"",
+                    sink=sink,
+                )
+            assert raised.value is (primary if primary is not None else failure)
+            if primary is not None:
+                assert any("bounded join interruption" in n for n in primary.__notes__)
+            assert waits and sum(waits) == pytest.approx(0.03)
+            assert clock.monotonic() == pytest.approx(0.05)
+            assert budget.deadline == pytest.approx(0.05)
+            assert budget.remaining() == 0.0
+            assert dispatchers[0].is_alive()  # Arbitrary callback remains blocked.
+            assert dispatchers[0].truncation_notice() == streaming.TRUNCATION_NOTICE
+            journal = clock.journal()
+            before = (len(attempts), len(waits), journal)
+            assert owners[0].join(100) == (failure,)  # No new deadline on observation.
+            dispatchers[0].finish()
+            assert (len(attempts), len(waits), clock.journal()) == before
+            assert before == (1, len(waits), journal)
+            assert budget.remaining() == 0.0
+            assert hasattr(raised.value, "retained_capture")
+        finally:
+            release.set()
+            for thread in threads:
+                join(thread, 5)
+                assert thread._os_thread_handle.is_done()
 
 
 @pytest.mark.parametrize("native_completed", [False, True])
@@ -746,6 +758,70 @@ def test_action_authority_fixture_does_not_charge_scheduler_pause_to_stage_cap()
         action_fixture.test_poll_and_action_failure_preserve_authority_and_independent_cleanup(
             process, RuntimeError, OSError, None
         )
+
+
+@pytest.mark.process_time
+@pytest.mark.parametrize("boundary", ["start", "observe", "cancel"])
+@pytest.mark.parametrize("kind", [OSError, RuntimeError, KeyboardInterrupt])
+def test_fault_matrix_waits_for_real_completion_without_spending_policy_time(
+    boundary, kind, process_clock
+):
+    start = faults_fixture.Action.start
+    before = process_clock.journal()
+
+    def delayed_start(action, context):
+        time.sleep(0.2)  # Deliberate scheduler stimulus, not policy expenditure.
+        start(action, context)
+
+    with mock.patch.object(faults_fixture.Action, "start", delayed_start):
+        faults_fixture.test_each_action_boundary_preserves_primary_and_independent_release(
+            process, boundary, kind
+        )
+    assert process_clock.journal() == before
+    assert not stop_fixture.workers()
+
+
+def test_stage_fixture_does_not_charge_scheduler_pause_to_stage_cap():
+    start = stop_fixture.Action.start
+
+    def delayed_start(action, context):
+        time.sleep(0.05)
+        start(action, context)
+
+    with mock.patch.object(stop_fixture.Action, "start", delayed_start):
+        stop_fixture.test_stage_clock_starts_before_initiation_and_wait_shares_cap(
+            process
+        )
+
+
+def test_deadline_fixture_does_not_charge_scheduler_pause_to_supervisor_deadline():
+    wait = ModelledWait.wait
+
+    def delayed_wait(adapter, timeout=None):
+        time.sleep(0.05)
+        return wait(adapter, timeout)
+
+    case = lifecycle_fixture.TestDeadlineSupervisor(
+        "test_deadline_shorter_than_poll_interval_is_not_delayed"
+    )
+    with mock.patch.object(ModelledWait, "wait", delayed_wait):
+        case.test_deadline_shorter_than_poll_interval_is_not_delayed()
+
+
+def test_interrupted_join_fixture_does_not_charge_scheduler_pause_to_budget(
+    monkeypatch,
+):
+    coordinated_join = streaming._ThreadStartup.join
+
+    def delayed_join(owner, *args, **kwargs):
+        if owner._thread.name == "npm-sink-dispatcher":
+            time.sleep(0.05)
+        return coordinated_join(owner, *args, **kwargs)
+
+    monkeypatch.setattr(streaming._ThreadStartup, "join", delayed_join)
+    test_normal_dispatcher_interrupted_join_keeps_original_bound(
+        OSError, OSError, monkeypatch
+    )
 
 
 @pytest.mark.parametrize("setup_failure", [False, True])

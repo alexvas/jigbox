@@ -7,6 +7,8 @@ import pytest
 import docker.process as process
 from tests.test_process_single_collection import Child, collect, launch, settle
 
+pytestmark = pytest.mark.process_time
+
 
 def entries(result):
     return result.failures if hasattr(result, "complete") else result.lifecycle.failures
@@ -267,7 +269,7 @@ def test_coordinator_wait_keeps_first_interruption_and_typed_secondaries(
     "operation", [ValueError("operation"), KeyboardInterrupt("operation")]
 )
 def test_publication_gap_refreshes_authority_without_mutating_old_value(
-    monkeypatch, operation
+    monkeypatch, operation, process_clock
 ):
     close_error = OSError("release")
     child = Child(error=close_error)
@@ -297,6 +299,7 @@ def test_publication_gap_refreshes_authority_without_mutating_old_value(
     caller = threading.Thread(target=deliver, name="orthogonal-gap")
     try:
         owner._deadline = 0.01
+        process_clock.advance(0.01, label="publication-gap-deadline")
         assert published.wait(1)
         old = owner.cleanup_status
         assert old.complete and entries(old)[0].error is close_error

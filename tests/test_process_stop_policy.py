@@ -6,11 +6,15 @@ import importlib
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from unittest import mock
 
 import pytest
 
+from tests.clock_support import ManualClock, module_clock, owner_waits, stage_pause
 from tests.test_process_lifecycle import Child, secondary, workers
+
+pytestmark = pytest.mark.process_time
 
 
 @pytest.fixture
@@ -161,7 +165,9 @@ def test_factory_failure_cleans_policy_preparation(api):
 @pytest.mark.parametrize(
     "trigger", ["explicit", "deadline", "context", "setup", "reader"]
 )
-def test_all_triggers_use_prepared_policy_without_main_authority(api, trigger):
+def test_all_triggers_use_prepared_policy_without_main_authority(
+    api, trigger, process_clock
+):
     action = Action(api)
     child = Child()
     options = {}
@@ -182,6 +188,8 @@ def test_all_triggers_use_prepared_policy_without_main_authority(api, trigger):
             assert owner.wait_cleanup(1).complete
         else:
             owner = launch(api, plan(api, action), child, **options)
+            if trigger == "deadline":
+                process_clock.advance(0.01, label="deadline-trigger")
             if trigger in ("deadline", "reader"):
                 assert action.started.wait(1)
             if trigger == "context":
@@ -223,47 +231,120 @@ def test_natural_completion_skips_stop_but_runs_required_finalization(api):
     assert all(a.calls.count("cancel") == 1 for a in actions)
 
 
-class Clock:
-    def __init__(self):
-        self.now = 100.0
-
-    def monotonic(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
+def _report_cleanup(defects):
+    if defects:
+        for error in defects[1:]:
+            defects[0].add_note(f"independent cleanup also failed: {error!r}")
+        raise defects[0]
 
 
+class StageClockScenario:
+    """Stage-budget scenario whose launch happens inside the installed timeline.
+
+    Cleanup attempts shutdown and settlement independently. Failed settlement
+    retains the timeline and pause until explicit attachment recovery; an active
+    scenario exception keeps authority, with cleanup errors reported as notes.
+    """
+
+    def __init__(self, api):
+        self.api = api
+        self.clock = ManualClock(origin=100.0)
+        self.actions = [Action(api), Action(api), Action(api)]
+        self.child = Child()
+        self.policy = api.StopPolicy(
+            tuple(api.StopStage(0.01, a, wait_child=True) for a in self.actions), 0.02
+        )
+        for action in self.actions:
+            original = action.start
+
+            def start(context, original=original):
+                assert context.deadline == pytest.approx(self.clock.monotonic() + 0.01)
+                original(context)
+                self.clock.advance(0.006, label="action-start")
+
+            action.start = start
+        self.settled, self.alive, self.logical = None, ("unsettled",), None
+
+    def settle(self):
+        defects = []
+        try:
+            self.owner.shutdown()
+        except BaseException as error:
+            defects.append(error)
+        try:
+            self.settled = self.owner.wait_cleanup(1)
+        except BaseException as error:
+            defects.append(error)
+        self.alive = tuple(workers())
+        self.logical = self.api.time.monotonic()
+        if self.settled is None or not self.settled.complete or self.alive:
+            defects.append(AssertionError("stage scenario settlement incomplete"))
+        _report_cleanup(defects)
+        self.patches.close()
+
+    def run(self, fail=None):
+        with module_clock(self.api, self.clock):
+            self.patches = ExitStack()
+            self.patches.enter_context(
+                stage_pause(self.api, self.clock, label="stage-pause")
+            )
+            try:
+                self.owner = launch(self.api, self.policy, self.child)
+            except BaseException:
+                self.patches.close()
+                raise
+            with owner_waits(
+                self.owner,
+                self.clock,
+                watchdogs=("_phase_done", 1),
+                settle=self.settle,
+            ) as attachment:
+                self.attachment = attachment
+                if fail is not None:
+                    fail()
+                self.owner.shutdown()
+                assert self.owner.wait_cleanup(1).complete
+
+
+@pytest.mark.own_process_time
 def test_stage_clock_starts_before_initiation_and_wait_shares_cap(api):
-    clock = Clock()
-    actions = [Action(api), Action(api), Action(api)]
-    child = Child()
-    policy = api.StopPolicy(
-        tuple(api.StopStage(0.01, a, wait_child=True) for a in actions), 0.02
-    )
-    owner = launch(api, policy, child)
-    for action in actions:
-        original = action.start
-
-        def start(context, original=original):
-            assert context.deadline == pytest.approx(clock.now + 0.01)
-            original(context)
-            clock.now += 0.006
-
-        action.start = start
-    with (
-        mock.patch.object(api.time, "monotonic", clock.monotonic),
-        mock.patch.object(api, "_policy_pause", clock.sleep),
-    ):
-        owner.shutdown()
-        assert owner.wait_cleanup(1).complete
-    assert [a.contexts[0].deadline for a in actions] == pytest.approx(
+    scenario = StageClockScenario(api)
+    scenario.run()
+    assert [a.contexts[0].deadline for a in scenario.actions] == pytest.approx(
         [100.01, 100.02, 100.03]
     )
-    assert child.returncode is not None
-    assert not workers()
+    assert scenario.child.returncode is not None
+    assert scenario.settled.complete
+    # The owner and its workers settled while the logical timeline was still
+    # installed; the module's real reference returns only after they finish.
+    assert scenario.alive == () and 100.0 <= scenario.logical < 101.0
+    assert api.time is time and not workers()
 
 
+@pytest.mark.own_process_time
+def test_stage_clock_fault_after_launch_settles_on_logical_time(api):
+    injected = RuntimeError("injected after owner launch")
+    scenario = StageClockScenario(api)
+
+    def fail():
+        raise injected
+
+    with pytest.raises(RuntimeError) as caught:
+        scenario.run(fail=fail)
+    # The injected failure stays authoritative: the cleanup path raised no
+    # secondary error, and it settled the owner and its workers on the logical
+    # timeline instead of leaving them to a restored real one.
+    assert caught.value is injected
+    assert scenario.settled.complete
+    assert scenario.alive == () and 100.0 <= scenario.logical < 101.0
+    assert api.time is time and not workers()
+    assert [a.contexts[0].deadline for a in scenario.actions] == pytest.approx(
+        [100.01, 100.02, 100.03]
+    )
+    assert scenario.child.returncode is not None
+
+
+@pytest.mark.real_process_time
 def test_failure_advances_immediately_and_local_order_is_coordinator_owned(api):
     child = Child()
     first = Action(api, error=OSError("request"))
@@ -293,6 +374,7 @@ def test_failure_advances_immediately_and_local_order_is_coordinator_owned(api):
 @pytest.mark.parametrize("primary_type", [None, ValueError, KeyboardInterrupt])
 @pytest.mark.parametrize("action_type", [OSError, RuntimeError, KeyboardInterrupt])
 @pytest.mark.parametrize("position", [0, 1])
+@pytest.mark.own_process_time
 def test_action_fault_precedence_independent_cleanup_and_repeat(
     api, primary_type, action_type, position
 ):
@@ -302,12 +384,13 @@ def test_action_fault_precedence_independent_cleanup_and_repeat(
     actions[position].error = error
     child = Child()
     policy = api.StopPolicy(tuple(api.StopStage(0.01, a) for a in actions), 0.025)
-    clock = Clock()
+    clock = ManualClock(origin=100.0)
     # This is a precedence/once-only proof, not a wall-clock scheduling test.
     # Pin its budget so loaded workers cannot skip an otherwise eligible stage.
-    with mock.patch.object(api.time, "monotonic", clock.monotonic):
+    with module_clock(api, clock):
         owner = launch(api, policy, child)
         result = owner.shutdown(primary=primary)
+        assert owner.wait_cleanup(1).complete
     expected = (
         primary
         if primary and (primary_type is KeyboardInterrupt or action_type is OSError)
@@ -339,43 +422,345 @@ def test_pending_action_retains_owner_and_late_error_is_observation_only(api):
     assert not workers()
 
 
-def test_primary_merge_in_policy_publication_gap(api):
-    action = Action(api)
-    owner = launch(api, plan(api, action))
-    published, resume = threading.Event(), threading.Event()
-    original = owner._publish
-    first, later = KeyboardInterrupt("first"), KeyboardInterrupt("later")
-    results = []
+class PublicationGap:
+    """The publication-gap scenario shared by the merge test and its fault path.
 
-    def publish(complete):
-        original(complete)
-        published.set()
-        assert resume.wait(1)
+    The first delivery pauses at publication; the merger must enter the owner's
+    phase wait before that pause resumes.  The scenario joins only threads it
+    actually started, releases the publication barrier on every exit path, and
+    records its own settlement, so a scenario failure is never replaced by a
+    cleanup error and a join defect can never skip ``owner.wait_cleanup``.
+    Incomplete settlement retains the clock and phase-wait patch until explicit
+    attachment recovery. Cleanup errors remain visible without replacing an
+    active scenario exception.
+    """
 
-    owner._publish = publish
-    caller = threading.Thread(
-        target=lambda: results.append(owner.shutdown(primary=first))
-    )
-    caller.start()
-    try:
-        assert published.wait(1)
-        merger = threading.Thread(
-            target=lambda: results.append(owner.shutdown(primary=later))
+    def __init__(self, api):
+        self.api = api
+        self.clock = ManualClock()
+        self.action = Action(api)
+        self.published, self.resume = threading.Event(), threading.Event()
+        self.first, self.later = KeyboardInterrupt("first"), KeyboardInterrupt("later")
+        self.results, self.join_defects, self.resumptions = [], [], []
+        self.started, self.settled, self.alive, self.processes = [], None, (), ()
+
+    def prepare(self):
+        self.owner = launch(self.api, plan(self.api, self.action))
+        real_publish = self.owner._publish
+
+        def publish(complete):
+            real_publish(complete)
+            self.published.set()
+            resumed = self.resume.wait(1)
+            # A publication that timed out here strands the continuation, so the
+            # scenario records it even when the assertion below is not reached.
+            self.resumptions.append(resumed)
+            assert resumed
+
+        self.owner._publish = publish
+        self.caller = threading.Thread(
+            target=lambda: self.results.append(self.owner.shutdown(primary=self.first))
         )
-        merger.start()
-        time.sleep(0.01)
-        resume.set()
-        caller.join(1)
-        merger.join(1)
-        assert len(results) == 2
-        assert all(r.failures[0].error is first for r in results)
-        assert all(any(f.error is later for f in r.failures) for r in results)
-        assert secondary(first) == []
-        assert action.calls.count("start") == 1
+        self.merger = threading.Thread(
+            target=lambda: self.results.append(self.owner.shutdown(primary=self.later))
+        )
+        self.merger_waiting = threading.Event()
+        phase_wait = self.owner._phase_done.wait
+
+        def wait(timeout=None):
+            if threading.current_thread() is self.merger:
+                self.merger_waiting.set()
+            return phase_wait(timeout)
+
+        self.patch = mock.patch.object(self.owner._phase_done, "wait", wait)
+
+    def settle(self):
+        self.resume.set()
+        defects = []
+        for thread in self.started:
+            try:
+                thread.join(1)
+            except BaseException as error:
+                self.join_defects.append(f"{thread.name}: {error!r}")
+                defects.append(error)
+        try:
+            self.settled = self.owner.wait_cleanup(1)
+        except BaseException as error:
+            defects.append(error)
+        self.alive = tuple(t.name for t in self.started if t.is_alive())
+        self.processes = tuple(w.name for w in workers())
+        if (
+            self.settled is None
+            or not self.settled.complete
+            or self.alive
+            or self.processes
+        ):
+            defects.append(AssertionError("publication scenario settlement incomplete"))
+        _report_cleanup(defects)
+        self.patches.close()
+
+    def run(self, fail=None):
+        """Run to the resume barrier; ``fail`` runs before the merger starts."""
+        with module_clock(self.api, self.clock):
+            self.prepare()
+            self.patches = ExitStack()
+            with owner_waits(
+                self,
+                self.clock,
+                watchdogs=("published", 1),
+                settle=self.settle,
+            ) as attachment:
+                self.attachment = attachment
+                self.patches.enter_context(self.patch)
+                self.exercise(fail)
+
+    def exercise(self, fail):
+        try:
+            self.caller.start()
+            self.started.append(self.caller)
+            assert self.published.wait(1)
+            if fail is not None:
+                fail()
+            self.merger.start()
+            self.started.append(self.merger)
+            assert self.merger_waiting.wait(1)
+            self.resume.set()
+            self.caller.join(1)
+            self.merger.join(1)
+        finally:
+            self.resume.set()
+
+
+@pytest.mark.own_process_time
+def test_primary_merge_in_policy_publication_gap(api):
+    scenario = PublicationGap(api)
+    scenario.run()
+    # Recorded inside the patched scope: no started thread and no unfinished
+    # owner survives the phase-wait patch, and no join defect replaced the
+    # scenario's own outcome.
+    assert scenario.join_defects == [] and scenario.alive == ()
+    assert scenario.processes == () and not workers()
+    assert scenario.resumptions == [True] and scenario.settled.complete
+    first, later, results = scenario.first, scenario.later, scenario.results
+    assert len(results) == 2
+    assert all(r.failures[0].error is first for r in results)
+    assert all(any(f.error is later for f in r.failures) for r in results)
+    assert secondary(first) == []
+    assert scenario.action.calls.count("start") == 1
+
+
+@pytest.mark.own_process_time
+def test_publication_gap_fault_before_merger_start_releases_started_threads(api):
+    injected = RuntimeError("injected before the merger started")
+    scenario = PublicationGap(api)
+
+    def fail():
+        raise injected
+
+    with pytest.raises(RuntimeError) as caught:
+        scenario.run(fail=fail)
+    assert caught.value is injected
+    # The merger never started, so it was never joined; the started caller and
+    # the owner still settled, and the cleanup path added no failure of its own.
+    assert scenario.join_defects == [] and scenario.alive == ()
+    assert scenario.started == [scenario.caller]
+    # The publication barrier was released even though the scenario failed.
+    assert scenario.resumptions == [True]
+    assert scenario.settled.complete
+    assert scenario.processes == () and not workers()
+    assert [r.failures[0].error for r in scenario.results] == [scenario.first]
+    assert scenario.action.calls.count("start") == 1
+
+
+@pytest.mark.own_process_time
+@pytest.mark.parametrize("scenario_type", [StageClockScenario, PublicationGap])
+@pytest.mark.parametrize("primary_type", [None, RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize("defect_kind", ["raise", "incomplete", "survivor"])
+def test_scenario_retains_patches_until_explicit_recovery(
+    api, scenario_type, primary_type, defect_kind
+):
+    from types import SimpleNamespace
+
+    from tests.clock_support import SettlementIncomplete
+
+    scenario = scenario_type(api)
+    primary = primary_type("scenario failure") if primary_type else None
+    cleanup = OSError("settlement failure")
+    original_settle = scenario.settle
+    recovery = False
+    calls = []
+    release = threading.Event()
+    observed = []
+
+    def pending_worker():
+        release.wait(5)
+        observed.append(api.time.monotonic())
+
+    survivor = threading.Thread(target=pending_worker)
+
+    def settle():
+        # Inject only at the cleanup boundary, not at scenario observations.
+        if recovery:
+            release.set()
+            if survivor.ident is not None:
+                survivor.join(1)
+                assert not survivor.is_alive()
+            return original_settle()
+        calls.append("settle")
+        real_wait = scenario.owner.wait_cleanup
+
+        def wait(timeout):
+            calls.append("wait")
+            if defect_kind == "raise":
+                raise cleanup
+            result = real_wait(timeout)
+            if defect_kind == "incomplete":
+                return SimpleNamespace(complete=False)
+            return result
+
+        with mock.patch.object(scenario.owner, "wait_cleanup", wait):
+            if defect_kind == "survivor":
+                survivor.start()
+                with mock.patch(__name__ + ".workers", return_value=[survivor]):
+                    return original_settle()
+            return original_settle()
+
+    scenario.settle = settle
+    original_time, original_pause = api.time, api._policy_pause
+
+    def fail():
+        if primary is not None:
+            raise primary
+
+    try:
+        with pytest.raises(primary_type or SettlementIncomplete) as caught:
+            scenario.run(fail)
+        if primary is not None:
+            assert caught.value is primary
+            assert any("settlement" in note for note in primary.__notes__)
+        assert calls == ["settle", "wait"]
+        assert not scenario.attachment.settled
+        assert api.time is not original_time
+        if scenario_type is StageClockScenario:
+            assert api._policy_pause is not original_pause
+        else:
+            assert "wait" in vars(scenario.owner._phase_done)
+        recovery = True
+        scenario.attachment.settle_and_restore()
+        assert scenario.attachment.settled and not workers()
+        if defect_kind == "survivor":
+            assert observed and observed[0] == scenario.clock.monotonic()
+            assert not survivor.is_alive()
+        assert api.time is original_time and api._policy_pause is original_pause
+        assert "wait" not in vars(scenario.owner._phase_done)
+        # A second recovery cannot overwrite patches installed after recovery.
+        sentinel = object()
+        with mock.patch.object(api, "time", sentinel):
+            scenario.attachment.settle_and_restore()
+            assert api.time is sentinel
     finally:
-        resume.set()
-        caller.join(1)
-        owner.wait_cleanup(1)
+        recovery = True
+        scenario.attachment.settle_and_restore()
+
+
+@pytest.mark.own_process_time
+@pytest.mark.parametrize("primary_type", [None, RuntimeError, KeyboardInterrupt])
+def test_stage_shutdown_failure_still_attempts_settlement(api, primary_type):
+    from tests.clock_support import SettlementIncomplete
+
+    scenario = StageClockScenario(api)
+    primary = primary_type("scenario") if primary_type else None
+    cleanup = OSError("shutdown")
+    original_settle = scenario.settle
+    waits = []
+    recovery = False
+
+    def settle():
+        if recovery:
+            return original_settle()
+        real_wait = scenario.owner.wait_cleanup
+
+        def wait(timeout):
+            waits.append(timeout)
+            return real_wait(timeout)
+
+        with (
+            mock.patch.object(scenario.owner, "shutdown", side_effect=cleanup),
+            mock.patch.object(scenario.owner, "wait_cleanup", wait),
+        ):
+            return original_settle()
+
+    scenario.settle = settle
+
+    def fail():
+        if primary is not None:
+            raise primary
+
+    try:
+        with pytest.raises(primary_type or SettlementIncomplete) as caught:
+            scenario.run(fail)
+        if primary is not None:
+            assert caught.value is primary
+            assert any("shutdown" in note for note in primary.__notes__)
+        assert waits == [1]
+    finally:
+        recovery = True
+        scenario.attachment.settle_and_restore()
+    assert not workers() and api.time is time
+
+
+@pytest.mark.own_process_time
+@pytest.mark.parametrize("primary_type", [None, RuntimeError, KeyboardInterrupt])
+def test_publication_join_failure_does_not_skip_other_cleanup(api, primary_type):
+    from tests.clock_support import SettlementIncomplete
+
+    scenario = PublicationGap(api)
+    original_settle = scenario.settle
+    primary = primary_type("scenario") if primary_type else None
+    recovery = False
+    attempted = []
+
+    def settle():
+        if recovery:
+            return original_settle()
+        real_wait = scenario.owner.wait_cleanup
+
+        def wait(timeout):
+            attempted.append("owner")
+            return real_wait(timeout)
+
+        # Include an independently joinable participant even on the early fault path.
+        sibling = mock.Mock()
+        sibling.name = "independent"
+        sibling.is_alive.return_value = False
+        scenario.started.append(sibling)
+        with (
+            mock.patch.object(scenario.caller, "join", side_effect=OSError("join")),
+            mock.patch.object(scenario.owner, "wait_cleanup", wait),
+        ):
+            try:
+                original_settle()
+            finally:
+                assert sibling.join.call_args == mock.call(1)
+                scenario.started.remove(sibling)
+
+    scenario.settle = settle
+
+    def fail():
+        if primary is not None:
+            raise primary
+
+    try:
+        with pytest.raises(primary_type or SettlementIncomplete) as caught:
+            scenario.run(fail)
+        if primary is not None:
+            assert caught.value is primary
+        assert attempted == ["owner"] and scenario.resume.is_set()
+        assert not scenario.attachment.settled
+    finally:
+        recovery = True
+        scenario.attachment.settle_and_restore()
+    assert not workers() and api.time is time
 
 
 class Helper(Action):
@@ -411,6 +796,7 @@ class Helper(Action):
 
 
 @pytest.mark.parametrize("code", ["import time; time.sleep(10)", "raise SystemExit(7)"])
+@pytest.mark.real_process_time
 def test_real_pipe_helper_drain_and_fallback(api, code):
     helper = Helper(api, code)
     policy = plan(api, helper, cap=0.15, reserve=0.15, drain=True, wait=True)
@@ -441,6 +827,7 @@ def test_real_pipe_helper_drain_and_fallback(api, code):
             helper.owner.wait_cleanup(1)
 
 
+@pytest.mark.real_process_time
 def test_drain_without_consumer_does_not_stall_full_spool(api):
     action = Action(api)
     owner = api.OwnedProcess.launch(
@@ -461,6 +848,7 @@ def test_drain_without_consumer_does_not_stall_full_spool(api):
 
 
 @pytest.mark.parametrize("fault", ["startup", "reader"])
+@pytest.mark.real_process_time
 def test_real_pipe_faults_keep_reader_barrier_and_independent_action(api, fault):
     action = Action(api)
     error = OSError("reader setup")

@@ -301,114 +301,240 @@ standard-library `time` module, `threading.Event.wait` or `threading.Thread.join
 | `attached_waits(cls, clock, startup=..., modelled=..., watchdogs=...)` | one startup hook plus the selected events of every owner that hook publishes | through the adapter selected for each event |
 | `real_watchdog(event, seconds, name=...)`, `await_event(event, seconds, name=...)` | a real coordination ceiling | never: real waiting is not policy time |
 
-Each example below is executable and has a passing focused test in
-`tests/test_clock_support.py`.
+#### Process scenario fixtures and FOCUSED checks
 
-#### Frozen time for one module
+Process modules opt in through markers registered in `tests/conftest.py`. The
+autouse `_process_time` fixture installs one `ManualClock` on the module selected
+by the test, and only for that test:
 
-```python
-import time
+| Marker | Effect |
+| --- | --- |
+| `process_time` | Freeze `docker.process` policy reads through `module_clock`. Use it for fake-child policy, deadline and lifecycle arithmetic. |
+| `real_process_time` | Keep operating-system process timing real. Use it for real subprocess/pipe/signal evidence and for a retained case whose bounded real wait is the condition under test. |
+| `own_process_time` | The scenario installs its own shared timeline. The autouse fixture stays out of the way instead of installing a second clock on the same module. |
+| none | Real time, exactly as an unmarked test ran before this support existed. |
 
-import docker.process as process
-from tests.clock_support import ManualClock, module_clock
+A marked file normally uses a module-level `pytestmark = pytest.mark.process_time`
+and adds `pytest.mark.real_process_time` to individual real-integration tests.
+The `process_clock` fixture is frozen: it changes only deadline and budget reads
+and never advances on its own. A scenario that must advance a policy pause asks
+for `process_stage_pause`; that fixture advances the selected stage pause by the
+interval the policy requested, once per call. Pending actions, readers and other
+continuations still need their own explicit release barriers. The examples below
+show that split for pending actions, multiple owners and interrupted joins.
 
-clock = ManualClock(origin=100.0)
-with module_clock(process, clock):
-    assert process.time.monotonic() == 100.0   # this module reads logical time
-    assert process.time.sleep is time.sleep    # every other operation stays real
-assert process.time is time                    # restored on every exit path
+Run a whole affected file, not a single parametrized case, for a FOCUSED result:
+
+```bash
+.venv/bin/python -m pytest tests/test_process_stop_policy_faults.py \
+  -n 8 --dist loadfile --tb=short -q
 ```
 
-An unrelated module keeps its own real clock, and a second `module_clock` on the
-same module with a different clock or a different override set raises
-`ClockDomainError` instead of nesting two timelines: one module-patched context
-has one timeline. Pinned by
+FOCUSED proves the migrated file and its matrix in isolation; it does not replace
+the full `.venv/bin/python -m pytest tests -n 8 --dist loadfile --tb=short -q`
+GATE. Keep complete output while diagnosing and preserve the runner's exit status,
+as described in [Capturing results](#capturing-results).
+
+Each example below is an excerpt from, or the exact setup of, a passing
+reference test named after it. The four reference mechanisms are the migrated
+stage, compatibility, supervisor and interrupted-join tests; the adapter table
+above remains the general contract.
+
+#### Frozen policy time at the compatibility action gate
+
+The compatibility gate freezes `docker.process` policy time while keeping one
+real watchdog for the owner's `_phase_done` event. This is the decorator used by
+`tests/test_process_compatibility_action_gate.py::test_poll_and_action_failure_preserve_authority_and_independent_cleanup`:
+
+```python
+import functools
+from contextlib import ExitStack
+from unittest import mock
+
+from tests.clock_support import ManualClock, module_clock, real_watchdog
+from tests.test_process_stop_policy import launch
+
+def policy_time(test):
+    @functools.wraps(test)
+    def run(api, *args, **kwargs):
+        original_launch = launch
+        clock = ManualClock()
+        with ExitStack() as stack:
+            def prepared_launch(*args, **kwargs):
+                owner = original_launch(*args, **kwargs)
+                stack.enter_context(
+                    real_watchdog(owner._phase_done, 5.0, name="phase-done")
+                )
+                return owner
+            stack.enter_context(module_clock(api, clock))
+            stack.enter_context(mock.patch(__name__ + ".launch", prepared_launch))
+            return test(api, *args, **kwargs)
+    return run
+```
+
+`launch` is the fixture launcher imported into that test module. The clock is
+frozen at its origin, so a scheduler pause cannot select which failure path a
+pure fake-child case exercises; `real_watchdog` keeps the event wait real and
+bounded. The migrated test still proves the same primary/failure authority,
+action call sequence, repeat cleanup and worker settlement. An unrelated module
+keeps its own real clock, and incompatible timelines on one module are rejected
+with `ClockDomainError`. Pinned by
 `test_module_clock_replaces_only_selected_reads_of_the_selected_module`,
 `test_each_patched_module_keeps_one_timeline_while_other_clocks_stay_real`,
 `test_module_clock_never_patches_the_shared_standard_library_time_module` and
 `test_overlapping_incompatible_module_clock_domains_are_rejected_actionably`.
 
-#### Stage progression
+#### Stage progression in the stop-policy fixture
+
+`tests/test_process_stop_policy.py::test_stage_clock_starts_before_initiation_and_wait_shares_cap`
+and `test_stage_clock_fault_after_launch_settles_on_logical_time` share one
+scenario that uses a logical epoch, launches inside the installed timeline, and
+charges only the action boundary and the policy's own requested pause:
 
 ```python
-import docker.process as process
-from tests.clock_support import ManualClock, module_clock, stage_pause
+import pytest
 
-clock = ManualClock(origin=100.0)
-with (
-    module_clock(process, clock),
-    stage_pause(process, clock, label="stage-1") as pause,
-):
-    process._policy_pause(min(0.015625, max(0.0, 100.03125 - process.time.monotonic())))
-    assert clock.monotonic() == 100.015625
-    assert pause.charged == (0.015625,)
+from tests.test_process_stop_policy import StageClockScenario
+
+# api is the test's docker.process fixture; use own_process_time for this test.
+scenario = StageClockScenario(api)
+scenario.run()
+assert scenario.attachment.settled
+assert scenario.settled.complete and scenario.alive == ()
+assert [a.contexts[0].deadline for a in scenario.actions] == pytest.approx(
+    [100.01, 100.02, 100.03]
+)
 ```
 
-Only that named function advances time, and only by the interval the policy
-itself requested; a refused interval (negative, non-finite, non-numeric) charges
-nothing. Reading the module's clock a thousand times still charges nothing, which
-is what makes the charge evidence meaningful. Pinned by
+Only that named pause advances time, and only by the interval the policy itself
+requested; a refused interval (negative, non-finite, non-numeric) charges
+nothing. Reading the module's clock a thousand times still charges nothing, and
+a real scheduler delay inside the action is not policy time. The launch sits
+inside the clock scope so the continuation and both readers are published already
+reading logical time. Its attachment settlement callback attempts shutdown and
+`wait_cleanup(1)` independently: even a shutdown exception cannot skip settlement.
+An active scenario failure remains the original exception object; secondary
+cleanup failures are reported in notes. Without a scenario failure, failed cleanup
+raises `SettlementIncomplete` with the cleanup error as its cause.
+
+Recording observations alone does not permit restoration. An incomplete result,
+a surviving worker, or a cleanup exception fails settlement. The attachment then
+retains the module clock and selected waits; the separately held patch stack also
+keeps the stage pause (or `PublicationGap`'s phase-wait interception) installed.
+An ordinary context manager around those patches would restore too early.
+`PublicationGap` unconditionally releases its publication barrier, guards every
+started-thread join independently, and attempts owner settlement even after join
+failures. Its settlement exceptions receive the same failure-preservation policy.
+
+Recovery is explicit: remove fault injections, release any remaining scenario
+barriers, then call `scenario.attachment.settle_and_restore()`. It reruns the
+settlement checks, restores patches only on success, and is a no-op after success.
+It never manufactures completion or treats merely recording live workers as
+settlement. Regressions for both helpers are
+`test_scenario_retains_patches_until_explicit_recovery`,
+`test_stage_shutdown_failure_still_attempts_settlement`, and
+`test_publication_join_failure_does_not_skip_other_cleanup` in
+`tests/test_process_stop_policy.py`; they cover ordinary failure, interruption,
+incomplete results, surviving workers, independent cleanup and repeated recovery.
+The stage-deadline
+arithmetic, immediate progression and complete action sequences are unchanged
+from the pre-migration test. Pinned by
 `test_selected_stage_pause_advances_only_the_requested_interval_once_per_call`,
 `test_stage_pause_refuses_an_invalid_interval_without_charging` and
-`test_stage_pause_charges_nothing_for_clock_reads`.
+`test_stage_pause_charges_nothing_for_clock_reads`, and exercised against real
+scheduler pauses by
+`tests/enforcement/test_ci_lifecycle_scheduling.py::test_stage_fixture_does_not_charge_scheduler_pause_to_stage_cap`.
 
-#### Supervisor timeout
+#### Supervisor deadline progression
+
+`tests/test_npm_environment_phase4_lifecycle.py::TestDeadlineSupervisor::test_deadline_shorter_than_poll_interval_is_not_delayed`
+attaches the modelled wait after `_start_supervisor` has published the deadline,
+so the continuation's pre-supervision readiness polls stay real:
 
 ```python
-import threading
+from contextlib import ExitStack
+from unittest import mock
 
-from tests.clock_support import Advancement, ManualClock, model_event_wait
+from docker.process import OwnedProcess
+from tests.clock_support import ManualClock, module_clock, owner_waits
 
-clock = ManualClock(origin=100.0)
-expiry = threading.Event()
-with model_event_wait(expiry, clock, label="supervisor-expiry") as wait:
-    assert wait.wait(0.03125) is False   # modelled expiry: charged, and it never blocks
-    expiry.set()
-    assert wait.wait(0.5) is True        # completion observed: no interval charged
-    assert clock.journal() == (Advancement(0.03125, "supervisor-expiry"),)
+clock = ManualClock()
+attachments = []
+with ExitStack() as stack:
+    stack.enter_context(module_clock(process, clock))
+
+    def supervise(owner):
+        start_supervisor(owner)          # sets _launched_at and _supervising
+        attachments.append(
+            stack.enter_context(
+                owner_waits(
+                    owner, clock, modelled=("_request", "supervisor-poll")
+                )
+            )
+        )
+
+    start_supervisor = OwnedProcess._start_supervisor
+    stack.enter_context(
+        mock.patch.object(OwnedProcess, "_start_supervisor", supervise)
+    )
+    owner = OwnedProcess.launch(
+        ["client"], factory=lambda *a, **k: proc,
+        deadline_seconds=0.02, grace_seconds=0.05,
+    )
+    result = owner.capture()
+
+attachment = attachments[0]
+waits = list(attachment.modelled_waits[0].charged)
+assert result.timed_out and waits == [0.01, 0.01]
+assert clock.elapsed() == 0.02          # the deadline, not the scheduler, paid
+assert owner.wait_cleanup(1).complete
 ```
 
-A modelled wait never blocks, so it cannot be used to synchronize anything: it
-charges the interval the scenario is modelling and reports what the real event
-actually says afterwards. An unbounded `wait(None)`, `wait(math.inf)` or negative
-timeout raises `UnsupportedTimeout` rather than advancing by `None`. Pinned by
+Each modelled poll charges exactly its requested interval, and the deadline is
+reached after the two `0.01 s` polls; a real scheduler pause is not added to the
+supervisor budget. An already-set event costs nothing, and unbounded or invalid
+waits raise `UnsupportedTimeout` instead of advancing by `None`. Pinned by
 `test_already_set_event_returns_true_without_charging_a_simulated_timeout`,
 `test_modelled_unsignalled_timeout_returns_false_and_charges_its_interval`,
 `test_modelled_timeout_never_blocks_and_charges_exactly_its_interval`,
 `test_modelled_wait_reports_the_real_settled_state_after_charging` and
-`test_modelled_wait_rejects_an_unbounded_wait_explicitly`.
+`test_modelled_wait_rejects_an_unbounded_wait_explicitly`, and exercised against
+real scheduler pauses by
+`tests/enforcement/test_ci_lifecycle_scheduling.py::test_deadline_fixture_does_not_charge_scheduler_pause_to_supervisor_deadline`.
 
 #### Interrupted-join accounting
 
-```python
-from tests.clock_support import Advancement, ManualClock, join_budget
+`tests/enforcement/test_ci_lifecycle_scheduling.py::test_normal_dispatcher_interrupted_join_keeps_original_bound`
+uses one armed `0.05 s` allowance for the initial interrupted join and its
+completion polls:
 
-clock = ManualClock(origin=100.0)
-with join_budget(clock, total=0.0625, label="join") as budget:
-    assert budget.charge_poll(0.015625) is True   # one observation step pays its own interval
-    try:
-        budget.interrupt_after(0.03125, OSError("join interrupted while live"))
-    except OSError as interrupted:
-        error = interrupted
-    assert error.args == ("join interrupted while live",)
-    assert budget.remaining() == 0.015625          # the same single armed deadline
-    budget.interrupt_after(0.03125)                # observing that result again charges nothing
-    assert clock.journal() == (
-        Advancement(0.015625, "join poll"),
-        Advancement(0.03125, "join interrupted"),
-    )
+```python
+import pytest
+
+from tests.clock_support import ManualClock, join_budget, module_clock
+
+clock = ManualClock()
+with (
+    module_clock(streaming, clock),
+    join_budget(clock, total=0.05, label="dispatcher join") as budget,
+):
+    # The real callback barrier is still blocked here.
+    budget.interrupt_after(0.02, failure)   # initial join attempt already spent
+    # completion poll: waits.append(timeout); budget.charge_poll(timeout)
+    assert sum(waits) == pytest.approx(0.03)
+    assert budget.deadline == pytest.approx(0.05)
+    assert budget.remaining() == 0.0
+    before = (len(attempts), len(waits), clock.journal())
+    assert owners[0].join(100) == (failure,)  # observing again charges nothing
+    dispatchers[0].finish()
+    assert (len(attempts), len(waits), clock.journal()) == before
 ```
 
-The allowance is armed once, on entry, and every charge is measured against
-what that armed deadline still allows. A poll, the one modelled interruption and
-any other scenario boundary that advanced the shared clock all draw on the same
-allowance, so a charge larger than the remainder is refused before time or
-journal changes, while a charge of exactly the remainder is legal and exhausts
-it. Repeated observation of an interrupted join cannot re-arm the deadline and
-charges nothing at all, because it is an observation rather than an expenditure.
-The raised object is the scenario's original error, so error identity and
-precedence assertions survive; a non-positive or non-finite allowance is refused
-when the context is entered. Pin this with
+The allowance is armed once, on entry, and every charge is measured against what
+that armed deadline still allows. The interrupted join and the three completion
+polls consume the same budget; a repeat join observation and the final dispatcher
+finish cannot re-arm it or charge again. The raised object is the scenario's
+original error, so error identity and precedence assertions survive. Pinned by
 `test_join_budget_arms_one_deadline_and_lets_charges_consume_it`,
 `test_partial_interrupted_join_charges_once_and_preserves_the_error_object`,
 `test_interrupted_join_re_raises_the_original_error_on_observation`,
@@ -416,7 +542,83 @@ when the context is entered. Pin this with
 `test_join_budget_refuses_a_poll_beyond_what_a_prior_interruption_left`,
 `test_join_budget_charges_respect_advancement_by_another_scenario_boundary`,
 `test_join_budget_accepts_a_poll_of_exactly_the_remaining_allowance` and
-`test_join_budget_rejects_invalid_intervals_without_charging`.
+`test_join_budget_rejects_invalid_intervals_without_charging`, and exercised
+against real scheduler pauses by
+`tests/enforcement/test_ci_lifecycle_scheduling.py::test_interrupted_join_fixture_does_not_charge_scheduler_pause_to_budget`.
+
+#### Process pending actions and multiple owners
+
+A pending managed action is not released by logical time. The shared stage pause
+only advances the policy deadline; the scenario must still release the action's
+own completion barrier and any live reader, then observe the same owner.
+
+`tests/test_process_stop_policy_faults.py::test_live_reader_and_pending_action_keep_exact_owners`
+uses the autouse `process_stage_pause` fixture:
+
+```python
+def test_live_reader_and_pending_action_keep_exact_owners(
+    api, process_stage_pause
+):
+    action = Action(api, pending=True)          # observe() never completes
+    blocked, release = threading.Event(), threading.Event()
+    # ... live reader blocks on release; the reader stays joined to the owner
+    owner = launch(api, plan(api, action, drain=True, wait=True), child)
+    try:
+        assert blocked.wait(1)
+        result = owner.shutdown()               # stage pause advances 0.005 s
+        assert not result.complete              # pending action is not done
+        assert child.stdout.attempts == 0 and child.stderr.attempts == 1
+        action.release.set()                    # releases the managed action
+        assert not owner.wait_cleanup(0.01).complete
+    finally:
+        release.set()                           # releases the live reader
+        action.release.set()
+        assert owner.wait_cleanup(1).complete
+```
+
+The policy pause is the only step that advances shared logical time. It expires
+the stage but cannot make the pending action complete, so shutdown returns an
+incomplete snapshot while retaining both owners. `action.release.set()` releases
+the managed action and `release.set()` releases the live reader; only after both
+barriers are set does the same owner's `wait_cleanup` settle.
+
+Multiple owners keep independent release authority even when one action fails.
+`tests/test_process_stop_policy_faults.py::test_each_action_boundary_preserves_primary_and_independent_release`
+runs the original 0.01/0.01-second stages with a 0.025-second reserve and 0.08
+grace on frozen policy time:
+
+```python
+policy = api.StopPolicy(
+    (api.StopStage(0.01, action), api.StopStage(0.01, other)), 0.025
+)
+owner = api.OwnedProcess.launch(
+    ["child"], grace_seconds=0.08, stop_policy=policy,
+    factory=lambda *a, **k: child,
+)
+try:
+    result = owner.shutdown(primary=primary)
+    assert authority(result) is (primary if kind is OSError else error)
+    assert other.calls == ["prepare", "start", "cancel"]
+    assert child.stdout.attempts == child.stderr.attempts == 1
+    assert owner.wait_cleanup(1).complete
+finally:
+    owner.wait_cleanup(1)
+```
+
+No scenario step advances time: both immediate stages fit the frozen budgets,
+and scheduler contention cannot select one of them. The first action's failure
+and cancellation release that owner; the second action and both child pipes
+retain their own release paths. `owner.wait_cleanup(1)` is the real barrier that
+settles the continuation; action call sequences, error identity and repeat
+cleanup are unchanged from the pre-migration matrix.
+
+`tests/test_process_captured_action_faults.py::test_main_and_captured_helper_faults_share_precedence_and_single_owners`
+is the multiple-owner capture example: the main process and its captured helper
+are separate `OwnedProcess` owners, and the helper is always reached through the
+generic captured adapter rather than a reconstructed owner. It also uses frozen
+policy time; real `action.done`, helper and main release events settle the
+owners, and `owner.wait_cleanup(1)` plus `helper_owner.wait_cleanup(1)` are the
+barriers. There is no second clock and no import of a local process clock.
 
 #### Patch lifetime: stay installed until the workers settle
 

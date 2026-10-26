@@ -14,6 +14,8 @@ from tests.test_process_failure_snapshot import Child
 from tests.test_process_stream_outcomes import Child as OutcomeChild
 from tests.test_process_stream_outcomes import Pipe
 
+pytestmark = pytest.mark.process_time
+
 
 def collect(owner, method, callback=None, end=None):
     return (
@@ -137,6 +139,7 @@ def test_wait_failure_retains_bounded_output_and_known_returncode(method, kind):
 
 
 @pytest.mark.parametrize("method", ["capture", "stream"])
+@pytest.mark.real_process_time
 def test_real_live_reader_value_and_late_release_are_isolated(method):
     entered, release_reader, reader_returned = (threading.Event() for _ in range(3))
     late_error = OSError("late release defect")

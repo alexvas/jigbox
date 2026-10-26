@@ -5,6 +5,8 @@ import pytest
 from docker.process import FailurePhase, OwnedProcess
 from tests.test_process_failure_snapshot import Child, Pipe
 
+pytestmark = pytest.mark.process_time
+
 
 def test_cross_owner_delivery_keeps_separate_values_without_exception_snapshots():
     error = OSError("helper release failed")

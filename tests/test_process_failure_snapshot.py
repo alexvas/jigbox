@@ -9,6 +9,8 @@ import pytest
 from docker.npm_environment.lifecycle import LifecyclePolicy, run_captured
 from docker.process import OwnedProcess, ProcessResult
 
+pytestmark = pytest.mark.process_time
+
 
 class Pipe(io.BytesIO):
     def __init__(self, data, error=None):

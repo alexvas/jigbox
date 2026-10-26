@@ -9,6 +9,8 @@ import pytest
 from docker.process import OwnedProcess, ProcessStream
 from tests.test_process_failure_snapshot import Child
 
+pytestmark = pytest.mark.process_time
+
 
 @pytest.mark.parametrize("method", ["capture", "stream"])
 @pytest.mark.parametrize("kind", [KeyboardInterrupt, SystemExit, GeneratorExit])

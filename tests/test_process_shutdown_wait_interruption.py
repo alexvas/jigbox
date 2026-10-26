@@ -8,9 +8,12 @@ import pytest
 import docker.process as process
 from tests.test_process_lifecycle import Child, stalled
 
+pytestmark = pytest.mark.process_time
+
 
 @pytest.mark.parametrize("method", ["capture", "stream"])
 @pytest.mark.parametrize("operation", ["shutdown", "context"])
+@pytest.mark.real_process_time
 def test_incomplete_collection_wait_interruption_without_continuation_publication(
     method, operation
 ):

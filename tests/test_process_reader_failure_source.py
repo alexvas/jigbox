@@ -9,6 +9,8 @@ import pytest
 from docker.process import OwnedProcess, ProcessStream, StreamOutcome
 from tests.test_process_stream_outcomes import Child, Pipe
 
+pytestmark = pytest.mark.process_time
+
 
 @pytest.mark.parametrize("method", ["capture", "stream"])
 @pytest.mark.parametrize("position", [0, 1])

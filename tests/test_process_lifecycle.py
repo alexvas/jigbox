@@ -14,6 +14,9 @@ import pytest
 
 from docker.filesystem.descriptors import OwnedDescriptor
 from docker.filesystem.operations import PosixDescriptorOps
+from tests.clock_support import await_event
+
+pytestmark = pytest.mark.process_time
 
 
 @pytest.fixture
@@ -207,19 +210,65 @@ def test_duplicate_factory_stream_gets_only_one_release_authority(api):
     assert owner.wait_cleanup(1).complete and not workers()
 
 
-def test_supervision_cannot_race_prepared_transfer(api):
+def test_supervision_cannot_race_prepared_transfer(api, process_clock):
     child = Child()
     real_transfer = api.OwnedProcess._transfer
+    real_arm = api.OwnedProcess._start_supervisor
+    real_shutdown = api.OwnedProcess._shutdown
+    # The scenario owns one launch boundary: the prepared transfer itself
+    # advances logical time past the 0.01 s deadline.  A supervisor armed that
+    # early already owes a deadline request, and that request is published
+    # through this real barrier, so the ordering proof never waits on the
+    # scheduler and no sleep widens the race it is meant to close.
+    deadline_request = threading.Event()
+    transfers, armed = [], []
+
+    def shutdown(self, **kw):
+        result = real_shutdown(self, **kw)
+        if kw.get("reason") == "deadline":
+            deadline_request.set()
+        return result
+
+    def arm(self):
+        # The startup boundary is an observed hook: it records how many
+        # transfers had completed when supervision became possible.
+        armed.append((len(transfers), self._requested))
+        real_arm(self)
 
     def transfer(self, index):
-        time.sleep(0.025)
+        # Explicit deadline pressure before the ordering assertion: the 0.01 s
+        # deadline is already behind logical time while this transfer runs.
+        process_clock.advance(0.015625, label="deadline-pressure")
+        if self._supervising:
+            # Premature supervision is only reachable through an ordering
+            # defect; give that supervisor a real ceiling to report the request
+            # its expired deadline obliges it to make.
+            await_event(deadline_request, 1.0, name="armed supervisor deadline request")
+        transfers.append(self._requested)
         assert not self._requested
         real_transfer(self, index)
 
-    with mock.patch.object(api.OwnedProcess, "_transfer", transfer):
-        owner = launch(api, child, deadline_seconds=0.01)
-    assert owner.shutdown().complete
-    assert child.stdout.attempts == child.stderr.attempts == 1
+    owner = None
+    with (
+        mock.patch.object(api.OwnedProcess, "_transfer", transfer),
+        mock.patch.object(api.OwnedProcess, "_start_supervisor", arm),
+        mock.patch.object(api.OwnedProcess, "_shutdown", shutdown),
+    ):
+        try:
+            owner = launch(api, child, deadline_seconds=0.01)
+            # No prepared transfer observed a requested shutdown, and
+            # supervision was armed only once both transfers had completed.
+            assert transfers == [False, False]
+            assert armed == [(2, False)]
+            assert process_clock.elapsed() == 0.03125
+            assert owner.shutdown().complete
+            assert child.stdout.attempts == child.stderr.attempts == 1
+        finally:
+            deadline_request.set()
+            if owner is not None:
+                # Settle the continuation and both readers while the patched
+                # seams and this scenario's frozen clock are still installed.
+                assert owner.wait_cleanup(1).complete and not workers()
 
 
 def test_callback_failure_reaps_and_closes(api):
@@ -385,6 +434,7 @@ def test_join_failure_cannot_skip_safe_cleanup_and_reap(api, join_error):
 
 
 @pytest.mark.parametrize("late_error", [None, OSError, RuntimeError, KeyboardInterrupt])
+@pytest.mark.real_process_time
 def test_incomplete_retains_same_owner_and_late_outcome_without_mutation(
     api, late_error
 ):
@@ -496,6 +546,7 @@ def real(api, program, **kw):
     )
 
 
+@pytest.mark.real_process_time
 def test_real_large_simultaneous_capture_is_bounded_and_drained(api):
     with real(
         api,
@@ -508,6 +559,7 @@ def test_real_large_simultaneous_capture_is_bounded_and_drained(api):
     assert not workers()
 
 
+@pytest.mark.real_process_time
 def test_real_stream_callbacks_are_isolated_and_receive_only_bytes(api, caplog):
     calls = []
 
@@ -523,6 +575,7 @@ def test_real_stream_callbacks_are_isolated_and_receive_only_bytes(api, caplog):
     assert result.lifecycle.complete and not workers()
 
 
+@pytest.mark.real_process_time
 def test_real_descendant_held_pipe_and_deadline_are_bounded(api):
     start = time.monotonic()
     with real(
@@ -538,6 +591,7 @@ def test_real_descendant_held_pipe_and_deadline_are_bounded(api):
     assert result.timed_out and result.returncode is not None and not workers()
 
 
+@pytest.mark.real_process_time
 def test_real_partial_startup_and_reader_failure_do_not_corrupt_unrelated_fd(api):
     failure = OSError("reader")
     for seam in ("_start_reader", "_read_chunk"):
@@ -623,6 +677,7 @@ def test_start_then_raise_retains_started_worker(api, position):
     assert child.stdout.attempts == child.stderr.attempts == 1 and not workers()
 
 
+@pytest.mark.real_process_time
 def test_blocking_close_retains_winning_outcome_without_unbounded_caller_wait(api):
     child = Child((OSError("late close"), None))
     owner = launch(api, child)
@@ -695,6 +750,7 @@ def test_no_callbacks_after_incomplete_delivery(api):
         assert owner.wait_cleanup(1).complete
 
 
+@pytest.mark.real_process_time
 def test_real_ignored_termination_transitions_to_kill_without_cleanup_defect(api):
     with real(
         api,
@@ -736,13 +792,21 @@ def test_operation_interruption_installed_during_concurrent_shutdown(api):
         requester = threading.Thread(target=lambda: results.append(owner.shutdown()))
         requester.start()
         assert entered.wait(1)
+        recorded = threading.Event()
+        original_record = owner._ledger.record
+
+        def record(exc, *args, **kwargs):
+            result = original_record(exc, *args, **kwargs)
+            if exc is primary:
+                recorded.set()
+            return result
+
+        owner._ledger.record = record
         observer = threading.Thread(
             target=lambda: results.append(owner.shutdown(primary=primary))
         )
         observer.start()
-        limit = time.monotonic() + 1
-        while primary not in owner._ledger.interruptions and time.monotonic() < limit:
-            time.sleep(0.001)
+        assert recorded.wait(1)
         assert primary in owner._ledger.interruptions
         proceed.set()
         requester.join(1)
@@ -823,13 +887,14 @@ def test_concurrent_operation_interruptions_preserve_first_identity(api):
 @pytest.mark.parametrize("position", [0, 1])
 @pytest.mark.parametrize("context_exit", [False, True])
 def test_deadline_completed_undelivered_primary_refreshes_outcome(
-    api, operation_type, close_type, position, context_exit
+    api, operation_type, close_type, position, context_exit, process_clock
 ):
     operation, close = operation_type("operation"), close_type("close")
     faults = [None, None]
     faults[position] = close
     child = Child(faults)
     owner = launch(api, child, deadline_seconds=0.01)
+    process_clock.advance(0.01, label="deadline-trigger")
     try:
         assert owner._phase_done.wait(1) and owner.wait_cleanup(1).complete
         assert not owner._delivered
@@ -870,7 +935,7 @@ def test_deadline_completed_undelivered_primary_refreshes_outcome(
 @pytest.mark.parametrize("operation_type", [ValueError, KeyboardInterrupt])
 @pytest.mark.parametrize("context_exit", [False, True])
 def test_primary_merged_between_status_publication_and_phase_completion(
-    api, operation_type, context_exit
+    api, operation_type, context_exit, process_clock
 ):
     child = Child((OSError("close"), None))
     owner = api.OwnedProcess.launch(
@@ -909,6 +974,7 @@ def test_primary_merged_between_status_publication_and_phase_completion(
     ):
         try:
             owner._deadline = 0.01
+            process_clock.advance(0.02, label="publication-gap-deadline")
             assert published.wait(1)
             old_status = owner.cleanup_status
             assert old_status.complete and selected(old_status) is child.stdout.error
@@ -944,6 +1010,7 @@ def test_primary_merged_between_status_publication_and_phase_completion(
     )
 
 
+@pytest.mark.real_process_time
 def test_real_deadline_concurrent_shutdown(api):
     owner = real(api, "import time; time.sleep(10)", deadline_seconds=0.05)
     ts = [threading.Thread(target=owner.shutdown) for _ in range(4)]

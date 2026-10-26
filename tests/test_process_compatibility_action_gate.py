@@ -6,12 +6,12 @@ observation; the original 6BB expectations are revised accordingly.
 """
 
 import functools
-import time
-from types import SimpleNamespace
+from contextlib import ExitStack
 from unittest import mock
 
 import pytest
 
+from tests.clock_support import ManualClock, module_clock, real_watchdog
 from tests.test_process_lifecycle import Child, secondary, workers
 from tests.test_process_stop_policy import Action, launch  # pytest fixture re-export
 from tests.test_process_stop_policy import api as api
@@ -28,18 +28,19 @@ def _policy_time(test):
     @functools.wraps(test)
     def run(api, *args, **kwargs):
         original_launch = launch
-        clock = SimpleNamespace(monotonic=lambda: 0.0, sleep=time.sleep)
+        clock = ManualClock()
 
-        def prepared_launch(*args, **kwargs):
-            owner = original_launch(*args, **kwargs)
-            wait = owner._phase_done.wait
-            owner._phase_done.wait = lambda timeout=None: wait(5)
-            return owner
+        with ExitStack() as stack:
 
-        with (
-            mock.patch.object(api, "time", clock),
-            mock.patch(__name__ + ".launch", prepared_launch),
-        ):
+            def prepared_launch(*args, **kwargs):
+                owner = original_launch(*args, **kwargs)
+                stack.enter_context(
+                    real_watchdog(owner._phase_done, 5.0, name="phase-done")
+                )
+                return owner
+
+            stack.enter_context(module_clock(api, clock))
+            stack.enter_context(mock.patch(__name__ + ".launch", prepared_launch))
             return test(api, *args, **kwargs)
 
     return run

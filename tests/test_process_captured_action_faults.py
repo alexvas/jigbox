@@ -29,6 +29,8 @@ from docker.process import (
 from tests.test_process_failure_snapshot import Child
 from tests.test_process_lifecycle import secondary, workers
 
+pytestmark = pytest.mark.process_time
+
 
 class CapturedAction:
     def __init__(self, argv=("helper",)):
@@ -319,7 +321,7 @@ def test_join_oserror_is_a_defect_but_never_displaces_active_interruption(
 
 @pytest.mark.parametrize("primary_kind", [ValueError, KeyboardInterrupt])
 def test_captured_helper_failure_and_primary_merge_in_exact_publication_gap(
-    primary_kind,
+    primary_kind, process_clock
 ):
     helper_error = OSError("helper release")
     helper = Child(helper_error)
@@ -360,6 +362,7 @@ def test_captured_helper_failure_and_primary_merge_in_exact_publication_gap(
                 mock.patch.object(owner._phase_done, "wait", wait_done),
             ):
                 owner._deadline = 0.01
+                process_clock.advance(0.01, label="helper-publication-gap-deadline")
                 assert published.wait(1)
                 old = owner.cleanup_status
                 assert old.complete and old.failures[0].error is helper_error
@@ -397,6 +400,7 @@ def test_captured_helper_failure_and_primary_merge_in_exact_publication_gap(
         assert not workers()
 
 
+@pytest.mark.real_process_time
 def test_real_main_retains_incomplete_captured_helper_and_late_release_outcome():
     entered, release, reader_stopped = (threading.Event() for _ in range(3))
     primary = ValueError("domain operation")

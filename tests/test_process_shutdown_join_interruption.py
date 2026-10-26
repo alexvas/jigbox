@@ -7,6 +7,8 @@ import pytest
 from docker.process import FailureKind, FailurePhase, OwnedProcess
 from tests.test_process_failure_snapshot import Child
 
+pytestmark = pytest.mark.process_time
+
 
 @pytest.mark.parametrize("method", ["capture", "stream"])
 @pytest.mark.parametrize("operation", ["context", "shutdown"])

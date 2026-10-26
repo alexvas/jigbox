@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 
 from docker.process import OwnedProcess
+from tests import clock_support
 from tests import npm_http_logging_research as research
 from tests import test_npm_environment_phase4_lifecycle as lifecycle_fixture
 from tests import test_npm_http_logging_research as research_fixture
@@ -50,24 +51,18 @@ def test_deadline_fixture_excludes_unrelated_launch_scheduling():
 
 
 def test_deadline_fixture_rejects_excessive_supervisor_poll_wait():
-    start = OwnedProcess._start_supervisor
+    wait = clock_support.ModelledWait.wait
 
-    def slow_poll(owner):
-        wait = owner._request.wait
-
-        def delayed_wait(timeout=None):
-            return wait(0.2 if owner._supervising and not owner._requested else timeout)
-
-        owner._request.wait = delayed_wait
-        start(owner)
+    def slow_wait(adapter, timeout=None):
+        return wait(adapter, 0.2 if timeout == 0.01 else timeout)
 
     result = unittest.TestResult()
-    with mock.patch.object(OwnedProcess, "_start_supervisor", slow_poll):
+    with mock.patch.object(clock_support.ModelledWait, "wait", slow_wait):
         lifecycle_fixture.TestDeadlineSupervisor(
             "test_deadline_shorter_than_poll_interval_is_not_delayed"
         ).run(result)
     assert not result.errors and len(result.failures) == 1
-    assert "all(interval <= 0.02" in result.failures[0][1]
+    assert "assertEqual(waits, [0.01] * len(waits))" in result.failures[0][1]
 
 
 @pytest.mark.parametrize(

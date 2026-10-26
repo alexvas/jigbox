@@ -10,6 +10,8 @@ import pytest
 import docker.process as process
 from docker.process import OwnedProcess, ProcessResult
 
+pytestmark = pytest.mark.process_time
+
 
 class Pipe:
     def __init__(self, chunks=(), *, gate=None, error=None):

@@ -12,6 +12,7 @@ import pytest
 
 from docker.filesystem.descriptors import OwnedDescriptor
 from docker.filesystem.operations import PosixDescriptorOps
+from tests.clock_support import real_watchdog
 from tests.test_process_lifecycle import Child, secondary, workers
 from tests.test_process_stop_policy import (  # pytest fixture re-export
     Action,
@@ -19,6 +20,8 @@ from tests.test_process_stop_policy import (  # pytest fixture re-export
     plan,
 )
 from tests.test_process_stop_policy import api as api
+
+pytestmark = pytest.mark.process_time
 
 
 def errors(result):
@@ -44,31 +47,37 @@ def test_each_action_boundary_preserves_primary_and_independent_release(
 
     setattr(action, boundary, fail)
     other = Action(api)
-    # This matrix checks fault precedence and independent release, not deadline
-    # exhaustion. Leave room for xdist worker contention so both stages start.
-    policy = api.StopPolicy((api.StopStage(5, action), api.StopStage(5, other)), 1)
+    # Frozen policy time makes the original tight budget independent of
+    # scheduler contention: both immediate stages still start.
+    policy = api.StopPolicy(
+        (api.StopStage(0.01, action), api.StopStage(0.01, other)), 0.025
+    )
     child = Child((OSError("release"), None))
     primary = ValueError("domain operation")
     owner = api.OwnedProcess.launch(
         ["child"],
-        grace_seconds=11,
+        grace_seconds=0.08,
         stop_policy=policy,
         factory=lambda *a, **k: child,
     )
-    try:
-        result = owner.shutdown(primary=primary)
-        assert authority(result) is (primary if kind is OSError else error)
-        assert other.calls == ["prepare", "start", "cancel"]
-        assert child.stdout.attempts == child.stderr.attempts == 1
-        assert action.calls.count("start") == action.calls.count("cancel") == 1
-        if boundary == "observe":
-            assert not result.complete
-            action.observe = original  # Repair observation, never retry requests.
-        assert owner.wait_cleanup(1).complete
-    finally:
-        if boundary == "observe":
-            action.observe = original
-        owner.wait_cleanup(1)
+    # This matrix proves precedence/release, not bounded caller return. Keep
+    # coordination real without charging scheduler delay to the policy clock.
+    with real_watchdog(owner._phase_done, 5, name="fault-matrix phase completion"):
+        try:
+            result = owner.shutdown(primary=primary)
+            assert authority(result) is (primary if kind is OSError else error)
+            assert other.calls == ["prepare", "start", "cancel"]
+            assert child.stdout.attempts == child.stderr.attempts == 1
+            assert action.calls.count("start") == action.calls.count("cancel") == 1
+            if boundary == "observe":
+                assert not result.complete
+                action.observe = original  # Repair observation, never retry requests.
+            assert owner.wait_cleanup(1).complete
+        finally:
+            if boundary == "observe":
+                action.observe = original
+            assert owner.wait_cleanup(1).complete
+            assert not workers()
     assert not workers()
 
 
@@ -226,7 +235,7 @@ def test_context_exit_active_primary_skips_poll_and_keeps_identity(api, primary_
 @pytest.mark.parametrize("after_delivery", [False, True])
 @pytest.mark.parametrize("with_defect", [False, True])
 def test_raised_observer_errors_escalate_by_class_without_delivery_mutation(
-    api, after_delivery, with_defect
+    api, after_delivery, with_defect, process_stage_pause
 ):
     ordinary, defect, interruption = (
         OSError("observe"),
@@ -293,7 +302,7 @@ def test_raised_observer_errors_escalate_by_class_without_delivery_mutation(
 @pytest.mark.parametrize("kind", [OSError, RuntimeError, KeyboardInterrupt])
 @pytest.mark.parametrize("pending", [False, True])
 def test_action_boundary_failure_survives_successful_and_late_observation(
-    api, boundary, kind, pending
+    api, boundary, kind, pending, process_stage_pause
 ):
     error = kind("boundary")
     primary = ValueError("domain primary")
@@ -448,7 +457,7 @@ def test_invalid_readiness_acknowledgement_is_not_success(api):
     assert not workers()
 
 
-def test_live_reader_and_pending_action_keep_exact_owners(api):
+def test_live_reader_and_pending_action_keep_exact_owners(api, process_stage_pause):
     action = Action(api, pending=True)
     blocked, release = threading.Event(), threading.Event()
     child = Child()
@@ -532,6 +541,7 @@ def test_late_action_interruption_preserves_delivered_error_and_diagnostics(api)
     assert not workers()
 
 
+@pytest.mark.real_process_time
 def test_real_descendant_pipe_deadline_race_and_unrelated_descriptor(api):
     ops, label = PosixDescriptorOps(), "unrelated descriptor"
     fd = ops.openat(None, os.devnull, os.O_RDONLY)

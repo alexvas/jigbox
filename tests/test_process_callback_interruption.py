@@ -7,6 +7,8 @@ import pytest
 import docker.process as process
 from tests.test_process_stream_outcomes import Child, enums, launch
 
+pytestmark = pytest.mark.process_time
+
 
 @pytest.mark.parametrize("source", ["callback", "reporter", "fallback"])
 @pytest.mark.parametrize("kind", [KeyboardInterrupt, SystemExit, GeneratorExit])

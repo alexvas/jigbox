@@ -7,6 +7,8 @@ import pytest
 
 import docker.process as process
 
+pytestmark = pytest.mark.process_time
+
 
 class Pipe(io.BytesIO):
     def __init__(self, data=b"", *, close_error=None):
