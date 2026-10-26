@@ -546,6 +546,139 @@ original error, so error identity and precedence assertions survive. Pinned by
 against real scheduler pauses by
 `tests/enforcement/test_ci_lifecycle_scheduling.py::test_interrupted_join_fixture_does_not_charge_scheduler_pause_to_budget`.
 
+#### Dispatcher callback and drain budgets
+
+`SinkDispatcher` already takes its own clock, so a dispatcher budget test injects
+the shared `ManualClock` through that existing parameter instead of patching a
+module reference or sleeping. No production seam is added: `clock` is the
+seam the shipped dispatcher already has, and the dispatcher's own join, queue
+and thread settlement stay real.
+
+This is the exact setup of
+`tests/test_npm_environment_streaming.py::TestSinkDispatcher::test_drain_budget_exhaustion_discards_and_notices`:
+
+```python
+from docker.npm_environment import (
+    SINK_QUEUE_CAPACITY,
+    STREAM_STDOUT,
+    TRUNCATION_NOTICE,
+    SinkDispatcher,
+    StreamChunk,
+)
+from tests.clock_support import ManualClock, await_event
+from tests.dispatcher_finalization_support import GuaranteedFinalization
+
+compliant_seconds = 0.0625          # each callback stays under the 1.0 budget
+drain_budget = 0.25                 # 64 callbacks at 0.0625 exceed it
+clock = ManualClock(origin=100.0)
+delivered = []
+
+
+def sink(chunk):
+    await_event(
+        dispatcher.draining_event, 5.0, name="dispatcher drain started"
+    )
+    clock.advance(compliant_seconds, label=f"callback:{chunk.text}")
+    delivered.append(chunk.text)
+
+
+dispatcher = SinkDispatcher(
+    sink,
+    callback_budget=1.0,
+    drain_budget=drain_budget,
+    clock=clock.monotonic,
+)
+with GuaranteedFinalization(
+    dispatcher, barriers=(dispatcher.draining_event,)
+) as guard:
+    for index in range(SINK_QUEUE_CAPACITY):
+        assert dispatcher.submit(StreamChunk(STREAM_STDOUT, str(index)))
+    notice = dispatcher.finish()
+
+assert notice == TRUNCATION_NOTICE
+assert delivered == [str(index) for index in range(4)]  # 0.25 / 0.0625
+assert [r.seconds for r in clock.journal()] == [compliant_seconds] * 4
+assert guard.settled and not dispatcher.is_alive()
+```
+
+**A callback cannot spend drain time before the drain begins.** `finish()` takes
+the drain deadline from the same injected clock at the moment it closes
+acceptance, and `_run` measures every later callback against that one deadline.
+Any callback that returns *before* `finish()` has advanced the shared timeline
+without consuming the drain budget at all, so the delivered prefix is whatever
+the scheduler happened to deliver first - exactly the nondeterminism the sleep
+form had. The `dispatcher.draining_event` barrier is therefore part of the
+expenditure model, not decoration: it holds every callback until finalization
+has started draining, which is what makes the four-chunk prefix and the
+four-entry journal exact. Charge a callback before the drain starts only when the
+scenario models that pre-drain interval explicitly, and then say so.
+
+#### Barrier release is not finalization
+
+A scenario barrier only makes a held callback returnable. Setting it closes no
+acceptance, enqueues no stop sentinel and waits for no worker, so a scenario that
+fails between the first submission and `finish()` leaves a live dispatcher thread
+blocked in a callback whose barrier nobody releases again. Wrapping the scenario
+body in `tests.dispatcher_finalization_support.GuaranteedFinalization` gives the
+failure path the three releases it still owes, in the only order that can settle
+the worker:
+
+1. release every scenario barrier, so a held callback can return;
+2. request finalization **once** through the dispatcher's own `finish()`; and
+3. verify settlement through the dispatcher's public liveness observation under a
+   finite real ceiling.
+
+Step 3 is never delegated to a second `finish()`: once acceptance is closed that
+call returns its retained notice immediately *without joining*, which is exactly
+what `tests/test_npm_environment_dispatcher_finalization.py::TestDispatcherFailurePathFinalization::test_finalization_after_acceptance_closed_reobserves_settlement`
+shows against the real dispatcher. Polling the public liveness seam stays real:
+a real worker exit is real behavior, not policy time, and it charges nothing on
+the scenario clock. Each release is attempted at most once; a settlement ceiling
+that expires keeps reporting the same unsettled worker, and a scenario that
+recovers afterwards re-observes settlement rather than issuing a second
+finalization.
+
+The scenario's own failure stays authoritative. An assertion failure or an
+interruption inside the guarded body propagates unchanged; a cleanup step that
+also fails is attached to it as a note and is re-raised only when the scenario
+itself succeeded. `tests/test_npm_environment_dispatcher_finalization.py` pins
+each of those properties, including that the replaced event-only cleanup left the
+worker live and acceptance open.
+
+The other two migrated rows use the same injection with different scenario
+boundaries. `TestSinkDispatcher::test_callback_over_100ms_budget_fails` charges
+one over-budget callback interval and gates the callback on a real
+`await_event(submitted, …)` barrier, because the old form relied on 150 ms of
+wall time to keep both submissions ahead of the failing callback; the journal
+assertion then shows that the discarded second chunk charged nothing.
+`TestSinkDispatcher::test_slow_compliant_sink_delivers_all_in_order` charges one
+exact interval per delivered callback and asserts one journal entry per chunk,
+which is the charged-once proof that the two budget rows depend on.
+
+Use exact-representable intervals (`0.015625`, `0.0625`, `0.25`) here: the drain
+cutoff is a `>=` comparison against a summed timeline, and accumulated `0.05`
+or `0.01` drift moves which callback pays. The recorded negative probes for
+this family install three dispatcher defects one at a time and require a named
+assertion to reject each: callback duration never charged to the callback
+budget, the drain deadline re-armed on every chunk, the drain expiry never
+recognised, and one callback charged twice.
+
+What stays real in these tests: the dispatcher thread, its queue, the bounded
+join in `finish()` and worker settlement. A blocked callback that must return in
+bounded time is real integration evidence and keeps its real waits
+(`test_queue_overflow_drops_only_excess_with_one_notice`,
+`test_submit_acceptance_and_enqueue_are_atomic_vs_finish`,
+`test_concurrent_submitters_race_finalization`,
+`TestFacadeDirectEnqueuePath::test_blocking_lookalike_does_not_block_reader_threads`
+and
+`TestSplitDiagnosticSink::test_saturated_dispatcher_never_drops_or_delays_the_direct_channel`
+are deliberately not virtualized). Run the affected file whole:
+
+```bash
+.venv/bin/python -m pytest tests/test_npm_environment_streaming.py \
+  -n 8 --dist loadfile --tb=short -q
+```
+
 #### Process pending actions and multiple owners
 
 A pending managed action is not released by logical time. The shared stage pause

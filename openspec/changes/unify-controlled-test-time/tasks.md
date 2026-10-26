@@ -203,23 +203,23 @@ Deliverables: compliant callback, callback-budget and drain-budget tests using e
 
 ### RED
 
-- [ ] 6.1 Add deterministic negative probes for dispatcher callback and drain limits; completion criterion: probes reject a callback-duration accounting defect and a drain-budget restart/ignored-expiry defect without relying on real callback sleeps.
+- [x] 6.1 Add deterministic negative probes for dispatcher callback and drain limits; completion criterion: probes reject a callback-duration accounting defect and a drain-budget restart/ignored-expiry defect without relying on real callback sleeps.
 
 ### GREEN
 
-- [ ] 6.2 Migrate `TestSinkDispatcher.test_slow_compliant_sink_delivers_all_in_order` through the existing injected-clock parameter; completion criterion: FOCUSED on `tests/test_npm_environment_streaming.py` passes with exact delivery order, no loss and settled dispatcher, without a scheduling sleep in that callback.
-- [ ] 6.3 Migrate `TestSinkDispatcher.test_callback_over_100ms_budget_fails` to explicit callback expenditure; completion criterion: the whole-file FOCUSED run passes with the original exact delivery/truncation assertions and the callback-limit negative probe detects its defect.
-- [ ] 6.4 Migrate `TestSinkDispatcher.test_drain_budget_exhaustion_discards_and_notices` to explicit drain/callback barriers and expenditure; completion criterion: the whole-file FOCUSED run passes with nonempty bounded delivered prefix, truncation notice and settled dispatcher, and the drain-limit negative probe detects its defect.
-- [ ] 6.5 Document dispatcher clock injection and the drain-start barrier in `docs/testing.md`; completion criterion: its example corresponds to a passing migrated test and explains why callbacks cannot consume drain time before drain begins unless that is explicitly modelled.
+- [x] 6.2 Migrate `TestSinkDispatcher.test_slow_compliant_sink_delivers_all_in_order` through the existing injected-clock parameter; completion criterion: FOCUSED on `tests/test_npm_environment_streaming.py` passes with exact delivery order, no loss and settled dispatcher, without a scheduling sleep in that callback.
+- [x] 6.3 Migrate `TestSinkDispatcher.test_callback_over_100ms_budget_fails` to explicit callback expenditure; completion criterion: the whole-file FOCUSED run passes with the original exact delivery/truncation assertions and the callback-limit negative probe detects its defect.
+- [x] 6.4 Migrate `TestSinkDispatcher.test_drain_budget_exhaustion_discards_and_notices` to explicit drain/callback barriers and expenditure; completion criterion: the whole-file FOCUSED run passes with nonempty bounded delivered prefix, truncation notice and settled dispatcher, and the drain-limit negative probe detects its defect.
+- [x] 6.5 Document dispatcher clock injection and the drain-start barrier in `docs/testing.md`; completion criterion: its example corresponds to a passing migrated test and explains why callbacks cannot consume drain time before drain begins unless that is explicitly modelled.
 
 ### INTROSPECT
 
-- [ ] 6.6 Review dispatcher expenditure and inventory dispositions; completion criterion: the local review confirms callback and drain share the intended timeline without double charging, retains real blocked-callback bounded-return checks and resolves every P6 row.
+- [x] 6.6 Review dispatcher expenditure and inventory dispositions; completion criterion: the local review confirms callback and drain share the intended timeline without double charging, retains real blocked-callback bounded-return checks and resolves every P6 row.
 
 ### VALIDATE
 
-- [ ] 6.7 Run FOCUSED on `tests/test_npm_environment_streaming.py` and `tests/test_clock_support.py`; completion criterion: actual exit 0 with dispatcher results recorded.
-- [ ] 6.8 Run GATE; completion criterion: actual exit 0 on the completed dispatcher-migration state.
+- [x] 6.7 Run FOCUSED on `tests/test_npm_environment_streaming.py` and `tests/test_clock_support.py`; completion criterion: actual exit 0 with dispatcher results recorded.
+- [x] 6.8 Run GATE; completion criterion: actual exit 0 on the completed dispatcher-migration state.
 
 ## 7. P7 — Remaining repository families
 

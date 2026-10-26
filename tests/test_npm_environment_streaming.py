@@ -95,6 +95,10 @@ from docker.versioning.npm_diagnostic_stream import (  # noqa: E402
     make_stream_factory,
     project_tail,
 )
+from tests.clock_support import ManualClock, await_event  # noqa: E402
+from tests.dispatcher_finalization_support import (  # noqa: E402
+    GuaranteedFinalization,
+)
 
 _IMAGE = "sha256:" + "a" * 64
 _NODE = "24.18.0"
@@ -1850,18 +1854,30 @@ class TestFacadeDirectEnqueuePath(unittest.TestCase):
 class TestSinkDispatcher(unittest.TestCase):
     def test_slow_compliant_sink_delivers_all_in_order(self):
         delivered: list[str] = []
+        # One exact-representable interval per compliant callback.  The
+        # dispatcher measures a callback through its own injected clock, so the
+        # scenario charges the slowness as logical time instead of spending
+        # wall time on a scheduling sleep.
+        compliant_seconds = 0.015625
+        clock = ManualClock(origin=100.0)
 
         def sink(chunk: StreamChunk) -> None:
-            time.sleep(0.005)
+            clock.advance(compliant_seconds, label=f"callback:{chunk.text}")
             delivered.append(chunk.text)
 
-        dispatcher = SinkDispatcher(sink)
+        dispatcher = SinkDispatcher(sink, clock=clock.monotonic)
         chunks = [StreamChunk(STREAM_STDOUT, f"c{i}") for i in range(20)]
         for chunk in chunks:
             self.assertTrue(dispatcher.submit(chunk))
         self.assertIsNone(dispatcher.finish())
         self.assertEqual(delivered, [c.text for c in chunks])
         self.assertFalse(dispatcher.is_alive())
+        # Exactly one charge per delivered callback: no callback is charged
+        # twice and no charge appears for a chunk that was never delivered.
+        self.assertEqual(
+            [record.seconds for record in clock.journal()],
+            [compliant_seconds] * len(chunks),
+        )
 
     def test_queue_overflow_drops_only_excess_with_one_notice(self):
         gate = threading.Event()
@@ -1926,36 +1942,115 @@ class TestSinkDispatcher(unittest.TestCase):
 
     def test_callback_over_100ms_budget_fails(self):
         delivered: list[str] = []
+        # An exact-representable over-budget interval and a real submission
+        # barrier: the old form relied on 150 ms of wall time to keep both
+        # submissions ahead of the failing callback, which is scheduling, not
+        # the contract under test.
+        over_budget_seconds = 0.0625
+        callback_budget = 0.015625
+        clock = ManualClock(origin=100.0)
+        submitted = threading.Event()
 
         def sink(chunk: StreamChunk) -> None:
-            time.sleep(0.15)
+            await_event(submitted, 5.0, name="both chunks submitted")
+            clock.advance(over_budget_seconds, label=f"callback:{chunk.text}")
             delivered.append(chunk.text)
 
-        dispatcher = SinkDispatcher(sink, callback_budget=0.05, drain_budget=2.0)
-        self.assertTrue(dispatcher.submit(StreamChunk(STREAM_STDOUT, "a")))
-        self.assertTrue(dispatcher.submit(StreamChunk(STREAM_STDOUT, "b")))
-        notice = dispatcher.finish()
+        dispatcher = SinkDispatcher(
+            sink,
+            callback_budget=callback_budget,
+            drain_budget=2.0,
+            clock=clock.monotonic,
+        )
+        # Releasing ``submitted`` alone would only make the held callback
+        # returnable: it closes no acceptance and stops no worker.  The guard
+        # releases the barrier, requests finalization once and then verifies the
+        # worker really terminated, so an assertion failure or an interruption
+        # inside the body cannot leave a live dispatcher behind.
+        with GuaranteedFinalization(
+            dispatcher,
+            barriers=(submitted,),
+            label="callback-budget scenario",
+        ) as guard:
+            self.assertTrue(dispatcher.submit(StreamChunk(STREAM_STDOUT, "a")))
+            self.assertTrue(dispatcher.submit(StreamChunk(STREAM_STDOUT, "b")))
+            submitted.set()
+            notice = dispatcher.finish()
         self.assertEqual(notice, TRUNCATION_NOTICE)
         self.assertEqual(delivered, ["a"])
         self.assertFalse(dispatcher.is_alive())
+        # The scenario's own path had already released the barrier and settled
+        # the worker; the guard re-observed both rather than assuming them.
+        self.assertEqual(guard.barrier_states, ((True, True),))
+        self.assertTrue(guard.settled)
+        # The over-budget callback charged once; the discarded chunk charged
+        # nothing, so the failure is attributed to the callback, not the queue.
+        self.assertEqual(
+            [record.seconds for record in clock.journal()],
+            [over_budget_seconds],
+        )
 
     def test_drain_budget_exhaustion_discards_and_notices(self):
         delivered: list[str] = []
+        # Every interval is exact-representable, so the drain deadline and the
+        # delivered prefix are settled arithmetic rather than accumulated
+        # floating-point drift or scheduler wall time.
+        compliant_seconds = 0.0625
+        drain_budget = 0.25
+        expected_prefix = int(drain_budget / compliant_seconds)
+        clock = ManualClock(origin=100.0)
 
         def sink(chunk: StreamChunk) -> None:
-            time.sleep(0.05)
+            # A callback cannot spend drain budget before finalization has
+            # started draining: finish() takes the drain deadline when it
+            # closes acceptance, so holding every callback until that point is
+            # what makes the prefix deterministic.  The dispatcher thread is
+            # still blocked on the empty queue when the sink is first reached,
+            # so the barrier is installed before any chunk is submitted.
+            await_event(
+                dispatcher.draining_event,
+                5.0,
+                name="dispatcher drain started",
+            )
+            clock.advance(compliant_seconds, label=f"callback:{chunk.text}")
             delivered.append(chunk.text)
 
-        # A compliant sink (50 ms << 1 s callback budget) but a tight drain
-        # budget: draining 64 chunks at 50 ms each exceeds 0.2 s.
-        dispatcher = SinkDispatcher(sink, callback_budget=1.0, drain_budget=0.2)
-        for i in range(SINK_QUEUE_CAPACITY):
-            self.assertTrue(dispatcher.submit(StreamChunk(STREAM_STDOUT, str(i))))
-        notice = dispatcher.finish()
+        # A compliant sink (each callback far under the 1.0 callback budget)
+        # but a tight drain budget: draining 64 callbacks at 0.0625 each
+        # exceeds 0.25.
+        dispatcher = SinkDispatcher(
+            sink,
+            callback_budget=1.0,
+            drain_budget=drain_budget,
+            clock=clock.monotonic,
+        )
+        # ``draining_event`` is the callback barrier, not a shutdown: setting it
+        # releases held callbacks but leaves acceptance open and the worker
+        # running.  The guard adds the finalization request and the settlement
+        # verification that a bare event release cannot perform.
+        with GuaranteedFinalization(
+            dispatcher,
+            barriers=(dispatcher.draining_event,),
+            label="drain-budget scenario",
+        ) as guard:
+            for i in range(SINK_QUEUE_CAPACITY):
+                self.assertTrue(dispatcher.submit(StreamChunk(STREAM_STDOUT, str(i))))
+            notice = dispatcher.finish()
         self.assertEqual(notice, TRUNCATION_NOTICE)
         self.assertFalse(dispatcher.is_alive())
+        # ``finish()`` itself opened the drain, so the barrier was already
+        # released when the guard ran; settlement was re-observed, not assumed.
+        self.assertEqual(guard.barrier_states, ((True, True),))
+        self.assertTrue(guard.settled)
+        # The shared drain timeline expires after exactly four charged
+        # callbacks, which then discards the rest of the accepted queue.
+        self.assertEqual(delivered, [str(index) for index in range(expected_prefix)])
         self.assertGreater(len(delivered), 0)
         self.assertLess(len(delivered), SINK_QUEUE_CAPACITY)
+        self.assertEqual(
+            [record.seconds for record in clock.journal()],
+            [compliant_seconds] * expected_prefix,
+        )
 
     def test_overflow_loss_records_exactly_one_notice(self):
         gate = threading.Event()

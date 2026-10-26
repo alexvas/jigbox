@@ -264,12 +264,20 @@ class TestClosedRuntimeSchema(_TmpMixin, unittest.TestCase):
     # ── unknown keys ────────────────────────────────────────────────────
 
     def test_unknown_runtime_key_rejected(self):
+        # Unlike "val", this sentinel cannot occur in mkstemp's random basename.
+        # Keep checking the entire rendered error, including its document path.
+        rejected = "REJECTED-RUNTIME-VALUE-MUST-NOT-LEAK"
         toml = _read_canonical()
-        toml += '\n[runtime.extra-thing]\nkey = "val"\n'
-        path = self._write(toml)
-        with self.assertRaises(InventoryError) as ctx:
-            load_inventory(path)
-        self.assertReviewedSchemaError(ctx, path, "runtime.extra-thing", rejected="val")
+        toml += f'\n[runtime.extra-thing]\nkey = "{rejected}"\n'
+        for suffix in (".toml", ".val.toml"):
+            with self.subTest(suffix=suffix):
+                # The second path deterministically reproduces the old collision.
+                path = self._write(toml, suffix=suffix)
+                with self.assertRaises(InventoryError) as ctx:
+                    load_inventory(path)
+                self.assertReviewedSchemaError(
+                    ctx, path, "runtime.extra-thing", rejected=rejected
+                )
 
     def test_unknown_extension_field_rejected(self):
         toml = _read_canonical() + _RUNTIME_SNIPPET
