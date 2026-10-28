@@ -9,8 +9,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from docker.versioning import cache as cache_module
 from docker.versioning.cache import CachingHttpTransport, DiskCache, _cached_response
 from docker.versioning.cache_storage import CacheStorageError
+from tests.clock_support import ManualClock, module_clock
 from tests.versioning.support.fake_http import FakeHttpTransport
 
 
@@ -121,33 +123,57 @@ class TestCachingHttpTransport(unittest.TestCase):
     # TTL behaviour
     # ------------------------------------------------------------------
 
+    # The three TTL cases below decide their own TTL timeline (see
+    # ``docs/testing.md`` -> controlled logical time).  Cache reads never move
+    # it; only the named advancement boundaries do, so the window under test is
+    # the interval this scenario charged rather than whatever the host
+    # scheduler happened to spend.
+
     def test_infinite_ttl_never_expires(self):
-        cache = CachingHttpTransport(self.delegate, ttl=None, disk_cache=None)
-        cache.request("GET", "https://example.com/a")
-        # force monotonic forward
-        cache.request("GET", "https://example.com/a")
-        self.assertEqual(
-            self.delegate.call_counts.get(("GET", "https://example.com/a")), 1
-        )
+        clock = ManualClock()
+        with module_clock(cache_module, clock):
+            cache = CachingHttpTransport(self.delegate, ttl=None, disk_cache=None)
+            cache.request("GET", "https://example.com/a")
+            # The only elapsed policy time is the boundary this scenario
+            # charges: one explicit interval far beyond every finite TTL.
+            clock.advance(86_400.0, label="infinite-ttl-window")
+            cache.request("GET", "https://example.com/a")
+            self.assertEqual(
+                self.delegate.call_counts.get(("GET", "https://example.com/a")), 1
+            )
+            self.assertEqual(clock.elapsed(), 86_400.0)
 
     def test_finite_ttl_expires_after_duration(self):
-        cache = CachingHttpTransport(
-            self.delegate, ttl=0, disk_cache=None
-        )  # zero = always expired
-        cache.request("GET", "https://example.com/a")
-        cache.request("GET", "https://example.com/a")
-        self.assertEqual(
-            self.delegate.call_counts.get(("GET", "https://example.com/a")), 2
-        )
+        clock = ManualClock()
+        with module_clock(cache_module, clock):
+            cache = CachingHttpTransport(
+                self.delegate, ttl=0, disk_cache=None
+            )  # zero = always expired
+            cache.request("GET", "https://example.com/a")
+            cache.request("GET", "https://example.com/a")
+            self.assertEqual(
+                self.delegate.call_counts.get(("GET", "https://example.com/a")), 2
+            )
+            # A zero TTL expires with no elapsed policy time at all, so the
+            # second delegate call is the TTL itself, not an interval some
+            # clock advanced on the test's behalf.
+            self.assertEqual(clock.journal(), ())
+            self.assertEqual(clock.elapsed(), 0.0)
 
     def test_finite_ttl_respected_within_window(self):
-        cache = CachingHttpTransport(self.delegate, ttl=3600, disk_cache=None)
-        cache.request("GET", "https://example.com/a")
-        cache.request("GET", "https://example.com/a")
-        cache.request("GET", "https://example.com/a")
-        self.assertEqual(
-            self.delegate.call_counts.get(("GET", "https://example.com/a")), 1
-        )
+        clock = ManualClock()
+        with module_clock(cache_module, clock):
+            cache = CachingHttpTransport(self.delegate, ttl=3600, disk_cache=None)
+            cache.request("GET", "https://example.com/a")
+            # Every read stays inside the 3600-second window: the charged
+            # interval is explicit and strictly smaller than the TTL.
+            clock.advance(3599.0, label="within-ttl-window")
+            cache.request("GET", "https://example.com/a")
+            cache.request("GET", "https://example.com/a")
+            self.assertEqual(
+                self.delegate.call_counts.get(("GET", "https://example.com/a")), 1
+            )
+            self.assertEqual(clock.elapsed(), 3599.0)
 
     # ------------------------------------------------------------------
     # Clear

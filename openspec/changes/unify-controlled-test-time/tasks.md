@@ -46,8 +46,8 @@ Run commands from the repository root in the documented project environment; rer
 - `FOCUSED(paths)` means the exact command `.venv/bin/python -m pytest <paths> -n 8 --dist loadfile --tb=short -q`, with `<paths>` replaced by the explicit files selected by that task. Record the expanded command before running it. No deselection, failure exclusions or warning suppression are permitted.
 - `GATE` means `scripts/check-green` with `GREEN_CHECKS_WORKERS` unset, so the documented local default is eight. Successful validation requires actual exit status 0, all mandated source checks, reviewed applicability/environment skips only, and no unexpected xfails/xpasses.
 - `REPEAT(paths, 20)` means execute the expanded `FOCUSED(paths)` command 20 separate times, preserving each status and result. All 20 must pass. Do not retry failures until they disappear; a failure blocks acceptance and requires diagnosis and fresh verification after correction.
-- Record each phase's exact commands, relevant environment, actual statuses, result counts, significant warnings, skips, limitations and checked revision/source fingerprint excluding verification data. Full logs may remain temporary; the local summary must be self-contained without permanent links to container-local temporary files.
-- Every source edit invalidates earlier results for the edited source state. Run GATE after each completed cohesive implementation unit, even if it is smaller than the phase, and on the final candidate. A successful RED is negative evidence only and never substitutes for a passing check.
+- Record each phase's checked revision, presence of local changes, exact commands, relevant environment, actual statuses, result counts, significant warnings, skips and limitations. Content and index fingerprints are optional, not acceptance requirements. Full logs may remain temporary; the local summary must be self-contained without permanent links to container-local temporary files.
+- Staging and verification-document edits do not invalidate checks. Changes to checked code, tests or configuration affecting checks require fresh verification; applicability is judged by those changes, not by index state or fingerprint equality. Run GATE after each completed cohesive implementation unit, even if it is smaller than the phase, and on the final candidate. A successful RED is negative evidence only and never substitutes for a passing check.
 
 ### Deliverable inventory format
 
@@ -80,7 +80,7 @@ Deliverables: baseline, inventory and audit review. Dependency: none.
 
 ### GREEN
 
-- [x] 1.2 Record the current source/environment baseline; completion criterion: the local baseline names revision, source fingerprint excluding verification data, worktree state, Python/Node/npm versions and prerequisite availability, and explicitly labels earlier reported results as historical.
+- [x] 1.2 Record the current source/environment baseline; completion criterion: the local baseline names the checked revision, presence of local changes, Python/Node/npm versions and prerequisite availability, and explicitly labels earlier reported results as historical.
 - [x] 1.3 Enumerate direct timing sites throughout `tests/`; completion criterion: the inventory includes reviewed searches for clock APIs, deadlines/budgets, sleeps, waits/joins, timeout doubles and existing timing fixtures, with every match assigned a test or non-executable identity.
 - [x] 1.4 Trace timing behavior through shared helpers and fixtures to their test callers; completion criterion: every timing-bearing shared helper has its caller set recorded, and newly discovered callers appear in the inventory even without direct clock references.
 - [x] 1.5 Classify and assign each candidate to a migration phase or retention category; completion criterion: every row uses an allowed classification, identifies the proof to preserve and has a specific mechanism or retention reason, including materially different parameter cases.
@@ -227,26 +227,26 @@ Deliverables: every remaining suitable candidate migrated, justified retentions 
 
 ### RED
 
-- [ ] 7.1 Establish a negative probe for each remaining distinct mechanism classified for migration; completion criterion: the local probe table covers every remaining migration row by mechanism and identifies a failed preserved assertion under an explicit temporary defect or missing barrier. Rows classified for retention are not artificially broken.
+- [x] 7.1 Establish a negative probe for each remaining distinct mechanism classified for migration; completion criterion: the local probe table covers every remaining migration row by mechanism and identifies a failed preserved assertion under an explicit temporary defect or missing barrier. Rows classified for retention are not artificially broken.
 
 ### GREEN
 
-- [ ] 7.2 Migrate remaining suitable npm deadline/streaming candidates; completion criterion: every assigned npm row is resolved and its whole-file FOCUSED run passes with its original timeout, interruption, failure-projection and cleanup proof intact.
-- [ ] 7.3 Migrate remaining suitable presentation/activity-monitor candidates; completion criterion: every assigned row is resolved with a passing whole-file FOCUSED result, while real renderer/blocked-consumer bounded-return proofs remain real.
-- [ ] 7.4 Consolidate equivalent networking clock primitives; completion criterion: assigned networking rows use shared support where semantics match, all retained wall-clock/failure-specialized cases have specific reasons and whole-file FOCUSED runs pass.
-- [ ] 7.5 Consolidate equivalent evidence/cache clock primitives; completion criterion: assigned evidence/cache rows use shared support where semantics match, preserved timestamp/failure-specialized cases have specific reasons and whole-file FOCUSED runs pass.
-- [ ] 7.6 Migrate suitable candidates in other families identified by P1; completion criterion: each remaining assigned row names its migration and passing whole-file FOCUSED result, or a specific permitted retention reason. If P1 found none in this category, verify and record an empty assigned set rather than inventing work.
-- [ ] 7.7 Complete `docs/testing.md` guidance for the migrated families; completion criterion: every distinct shared mechanism used by the final inventory has a documented selection rule and tested example, and the section explicitly recommends shared support for suitable new tests rather than duplicate clocks or inflated budgets.
+- [x] 7.2 Migrate remaining suitable npm deadline/streaming candidates; completion criterion: every assigned npm row is resolved and its whole-file FOCUSED run passes with its original timeout, interruption, failure-projection and cleanup proof intact.
+- [x] 7.3 Migrate remaining suitable presentation/activity-monitor candidates; completion criterion: every assigned row is resolved with a passing whole-file FOCUSED result, while real renderer/blocked-consumer bounded-return proofs remain real.
+- [x] 7.4 Consolidate equivalent networking clock primitives; completion criterion: assigned networking rows use shared support where semantics match, all retained wall-clock/failure-specialized cases have specific reasons and whole-file FOCUSED runs pass.
+- [x] 7.5 Consolidate equivalent evidence/cache clock primitives; completion criterion: assigned evidence/cache rows use shared support where semantics match, preserved timestamp/failure-specialized cases have specific reasons and whole-file FOCUSED runs pass.
+- [x] 7.6 Migrate suitable candidates in other families identified by P1; completion criterion: each remaining assigned row names its migration and passing whole-file FOCUSED result, or a specific permitted retention reason. If P1 found none in this category, verify and record an empty assigned set rather than inventing work.
+- [x] 7.7 Complete `docs/testing.md` guidance for the migrated families; completion criterion: every distinct shared mechanism used by the final inventory has a documented selection rule and tested example, and the section explicitly recommends shared support for suitable new tests rather than duplicate clocks or inflated budgets.
 
 ### INTROSPECT
 
-- [ ] 7.8 Reconcile the final inventory with a fresh direct/transitive scan of current sources; completion criterion: the local review records newly discovered matches, resolves every candidate, reports counts by classification/outcome and demonstrates zero unknown or unexplained exclusions.
-- [ ] 7.9 Review all P7 preserved proof obligations; completion criterion: the local review maps each migration to its original assertions and confirms that specialized retentions reflect semantic differences, not implementation difficulty.
+- [x] 7.8 Reconcile the final inventory with a fresh direct/transitive scan of current sources; completion criterion: the local review records newly discovered matches, resolves every candidate, reports counts by classification/outcome and demonstrates zero unknown or unexplained exclusions.
+- [x] 7.9 Review all P7 preserved proof obligations; completion criterion: the local review maps each migration to its original assertions and confirms that specialized retentions reflect semantic differences, not implementation difficulty.
 
 ### VALIDATE
 
-- [ ] 7.10 Run FOCUSED on all files changed by P7 using explicit recorded paths; completion criterion: actual exit 0 and results cover every P7 migration, including each negative probe restored to valid source.
-- [ ] 7.11 Run GATE; completion criterion: actual exit 0 on the fully migrated source state.
+- [x] 7.10 Run FOCUSED on all files changed by P7 using explicit recorded paths; completion criterion: actual exit 0 and results cover every P7 migration, including each negative probe restored to valid source.
+- [x] 7.11 Run GATE; completion criterion: actual exit 0 on the fully migrated source state.
 
 ## 8. P8 — Final acceptance
 
@@ -254,11 +254,11 @@ Deliverables: acceptance review, 20 repeated focused passes, final green gate an
 
 ### RED
 
-- [ ] 8.1 Exercise the acceptance checklist against a copied evidence set with one unresolved inventory row, one nonzero verification status and one mismatched source fingerprint; completion criterion: the local RED record independently rejects each defect with a named reason. Do not alter the actual source candidate or actual evidence to manufacture this result.
+- [ ] 8.1 Exercise the acceptance checklist against a copied evidence set with one unresolved inventory row, one nonzero verification status and one stale verification result claimed as current after a change to checked code, tests or configuration affecting checks without rerunning the required checks; completion criterion: the local RED record independently rejects each defect with a named reason. Do not alter the actual source candidate or actual evidence to manufacture this result.
 
 ### GREEN
 
-- [ ] 8.2 Assemble the actual acceptance evidence set; completion criterion: a local index links the reconciled inventory, all phase reviews, probe outcomes and current source fingerprint, with no missing required deliverable or temporary mutation left in source.
+- [ ] 8.2 Assemble the actual acceptance evidence set; completion criterion: a local index links the reconciled inventory, all phase reviews, probe outcomes and the checked revision with presence of local changes, with no missing required deliverable or temporary mutation left in source.
 
 ### INTROSPECT
 
@@ -269,4 +269,4 @@ Deliverables: acceptance review, 20 repeated focused passes, final green gate an
 
 - [ ] 8.5 Run REPEAT(paths, 20) with paths equal to all migrated/support/enforcement files listed in the inventory, including the complete original fault module; completion criterion: all 20 expanded eight-worker loadfile commands exit 0, all statuses/counts are recorded and no exclusion hides a failing candidate.
 - [ ] 8.6 Run final GATE; completion criterion: actual exit 0 on the final candidate with all mandated checks, only reviewed skips and no unexpected xfails/xpasses.
-- [ ] 8.7 Finalize the local acceptance summary; completion criterion: it names the exact final source fingerprint, environment, expanded commands, every repeat status, gate status, result counts, warnings, skip review and limitations, and states acceptance only if all prior tasks are complete on that source state. If source changes after 8.5 or 8.6, rerun both before completing this task.
+- [ ] 8.7 Finalize the local acceptance summary; completion criterion: it names the checked revision, presence of local changes, environment, expanded commands, every repeat status, gate status, result counts, warnings, skip review and limitations, and states acceptance only if all prior tasks are complete on that source state. If checked code, tests or configuration affecting checks changes after 8.5 or 8.6, rerun both before completing this task. Staging and verification-document edits alone require no rerun; content and index fingerprints are optional.

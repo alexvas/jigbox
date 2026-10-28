@@ -15,7 +15,6 @@ import json
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,6 +72,7 @@ from docker.versioning.pi_assembly import (  # noqa: E402
     materialize_pi,
 )
 from docker.versioning.pi_release import PiReleaseSource, derive_pi_release_urls  # noqa: E402
+from tests.clock_support import await_condition  # noqa: E402
 from tests.pi_fixtures import (  # noqa: E402
     PI_BIN_TARGET,
     PI_PACKAGE,
@@ -798,13 +798,17 @@ class TestFacadeProvisionalPrefixRoute(unittest.TestCase):
                         sent["prefix"] = True
                         return self._PREFIX_LINE.encode()
                     if not sent["newline"]:
-                        # Hold the record boundary until the selected prefix
-                        # is observable, then snapshot presentation.
-                        deadline = time.monotonic() + 5.0
-                        while time.monotonic() < deadline:
-                            if any(expected in slot for slot in self._slots(renderer)):
-                                break
-                            time.sleep(0.01)
+                        # Named entry barrier holds the record boundary until
+                        # the selected prefix is observable, then presentation is
+                        # snapshotted.  An expired ceiling fails by name instead
+                        # of leaving a stale snapshot for the assertions below.
+                        await_condition(
+                            lambda expected=expected, renderer=renderer: any(
+                                expected in slot for slot in self._slots(renderer)
+                            ),
+                            5.0,
+                            name="selected prefix rendered in the live slot",
+                        )
                         snapshot["slots"] = self._slots(renderer)
                         snapshot["durable"] = _durable_text(renderer.calls)
                         sent["newline"] = True
@@ -858,11 +862,15 @@ class TestFacadeProvisionalPrefixRoute(unittest.TestCase):
                         sent["prefix"] = True
                         return self._PREFIX_LINE.encode()
                     if not sent["newline"]:
-                        deadline = time.monotonic() + 5.0
-                        while time.monotonic() < deadline:
-                            if any(expected in slot for slot in self._slots(renderer)):
-                                break
-                            time.sleep(0.01)
+                        # Named entry barrier: the record boundary waits for the
+                        # selected prefix to be observable internally.
+                        await_condition(
+                            lambda expected=expected, renderer=renderer: any(
+                                expected in slot for slot in self._slots(renderer)
+                            ),
+                            5.0,
+                            name="selected prefix rendered in the live slot",
+                        )
                         # No provisional prefix may have reached the SDK while
                         # the selected prefix was live internally.
                         snapshot["sdk"] = list(delivered)
@@ -958,13 +966,16 @@ class TestFacadeProvisionalPrefixRoute(unittest.TestCase):
             if wait_marker is not None and wait_marker != markers[0]:
                 # The first record already has the SDK callback blocked; this
                 # later provisional prefix must still reach the renderer
-                # before its record boundary is released.
-                deadline = time.monotonic() + 5.0
-                while time.monotonic() < deadline:
-                    if any(wait_marker in slot for slot in self._slots(renderer)):
-                        prompt[wait_marker] = True
-                        break
-                    time.sleep(0.005)
+                # before its record boundary is released.  The named barrier
+                # states that condition instead of polling for it.
+                await_condition(
+                    lambda wait_marker=wait_marker, renderer=renderer: any(
+                        wait_marker in slot for slot in self._slots(renderer)
+                    ),
+                    5.0,
+                    name="provisional prefix rendered while the SDK callback is blocked",
+                )
+                prompt[wait_marker] = True
             return value
 
         real_dispatcher = npm_streaming.SinkDispatcher
@@ -1106,14 +1117,18 @@ class TestFacadeProvisionalPrefixRoute(unittest.TestCase):
                         sent["oversized"] = True
                         return oversized
                     if not sent["newline"]:
-                        deadline = time.monotonic() + 5.0
-                        while time.monotonic() < deadline:
-                            if any(
+                        # Named entry barrier: the record boundary waits for the
+                        # selected prefix and the oversized marker to be jointly
+                        # observable in one live snapshot.
+                        await_condition(
+                            lambda expected=expected, renderer=renderer: any(
                                 expected in slot and OVERSIZED_DIAGNOSTIC_MARKER in slot
                                 for slot in self._slots(renderer)
-                            ):
-                                break
-                            time.sleep(0.01)
+                            ),
+                            5.0,
+                            name="selected prefix and oversized marker rendered in "
+                            "one live slot",
+                        )
                         snapshot["slots"] = self._slots(renderer)
                         sent["newline"] = True
                         return b"\n"

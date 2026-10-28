@@ -118,10 +118,14 @@ confinement state is allocated. Existing user rules and Dockerfile-specific
 precedence remain unchanged; validated forced exclusions are appended last.
 
 While verification is needed, retain a self-contained local summary: checked
-revision or source-state fingerprint, exact commands, relevant environment,
-exit statuses, result counts, significant warnings and limitations. Historical
-results apply only to their checked source state; source changes require fresh
-checks. No permanent storage or commit of summaries/full logs is required.
+revision, presence of local changes, exact commands, relevant environment,
+exit statuses, result counts, significant warnings and limitations. Content and
+index fingerprints are optional. Staging and verification-document edits do
+not invalidate checks. Changes to checked code, tests or configuration affecting
+checks require fresh verification; applicability is judged by those changes,
+not by index state or fingerprint equality. Historical results apply only to
+the state they checked. No permanent storage or commit of summaries/full logs
+is required.
 After a successful archive, the workflow may offer cleanup of the exact change
 subdirectory; deletion requires separate explicit confirmation. Pending
 preservation comparisons protect their baseline. Cleanup is optional and never
@@ -901,6 +905,115 @@ still-patched timeline. Pinned by
 `test_module_clock_refuses_reentry_while_a_retained_context_awaits_recovery`,
 `test_attached_waits_keeps_the_startup_hook_until_the_worker_settles` and
 `test_attachment_refuses_a_double_installed_attribute_and_missing_hooks`.
+
+#### Named readiness and settlement barriers
+
+A sleep between a publication and the step that consumes it is not a clock
+question: the scenario only knows that some worker has not published yet. Replace
+it with `await_condition`, which states the condition, bounds the wait, moves no
+clock, and names the barrier when the ceiling expires. Use it for entry
+(readiness that a worker reached a point), release/acknowledgement (a parent
+observed a child's outcome before the child may proceed) and settlement (a
+scenario's own workers left the process table before its assertions) waits.
+
+```python
+from tests.clock_support import await_condition
+
+stdout_parked = threading.Event()
+await_condition(
+    stdout_parked.is_set,
+    5.0,
+    name="stdout reader parked in the blocked read",
+)
+```
+
+Selection rules:
+
+- Prefer `await_condition` over `time.sleep`, over a hand-written
+  `while time.monotonic() < deadline: … time.sleep(…)` poll, and over a
+  `Event.wait()` whose result is checked only to decide whether to proceed. A
+  hand-written poll that ends by asserting the same condition it polled for is
+  the same barrier written worse: an expired ceiling silently falls through to
+  the assertion below it, while `await_condition` raises `WatchdogTimeout`
+  naming the condition that never arrived.
+- Never use it where the *bounded return itself* is the behaviour under test: an
+  expired policy budget, a join that must give up, a blocked renderer that must
+  stay inside its shutdown reserve. Those stay measured on real wall time.
+- A barrier that runs in a helper thread must deliver its effect even when the
+  barrier fails, and record the failure for the scenario to assert. Otherwise a
+  broken barrier becomes a hang instead of a named failure. The pattern used in
+  `tests/test_npm_diagnostic_collection_phase8.py::_signal_after` and
+  `tests/test_npm_environment_phase3_deadline.py::_interrupt_after` collects the
+  `WatchdogTimeout` into a list that the test body asserts is empty.
+- For multiprocess contenders, the barrier is an explicit `Event`/`Queue`
+  handoff, not a fixed hold: the lock winner keeps the lock until the parent has
+  collected every contender's outcome, which is what makes the serialization
+  count exact instead of probable (see
+  `tests/test_jigbox_build_generation_integration.py::_contender`).
+
+Verified with:
+
+```bash
+.venv/bin/python -m pytest tests/test_clock_support.py \
+  -n 8 --dist loadfile --tb=short -q
+```
+
+(`test_await_condition_returns_once_the_named_condition_holds`,
+`test_await_condition_expiry_names_the_condition_and_fabricates_nothing`,
+`test_await_condition_charges_no_logical_time_and_rejects_a_zero_ceiling`.)
+
+#### One shared policy timeline for owner and fake-child scenarios
+
+The timeline attachment owns the stage-pause context as well as settlement.
+Failed settlement retains `_policy_pause` together with both module clocks;
+`attachment.settle_and_restore()` restores them only after settlement succeeds.
+This applies in either poll mode. Required worker cleanup belongs in an in-body
+`try/finally` or settlement callback. Never rely on unittest `addCleanup` for
+that cleanup: those callbacks run after the decorated method returns, outside
+its timeline. Unrelated temporary-directory cleanup may remain registered.
+The lifecycle and that unittest boundary are tested in
+`tests/test_process_policy_timeline_support.py`.
+
+When a scenario's subject is a *policy* budget — a total deadline, a grace
+reserve, a cleanup-stage cap — the deadline arithmetic and the pauses that spend
+it must move on one timeline, because they are one sequence. `tests/process_policy_timeline.py`
+installs that timeline for a whole scenario:
+
+| Handle | Effect |
+| --- | --- |
+| `policy_timeline(...)` | one `ManualClock` on the module time references the scenario reads, plus a charged `stage_pause`; the total deadline, the grace reserve and the stage caps then read and spend the same logical time |
+| `policy_scenario(...)` | the same timeline around a whole test body and its settlement check; required worker cleanup must run in an in-body `try/finally`, not unittest `addCleanup` callbacks (which run after the wrapper exits) |
+| `model_poll=False` | leaves the supervisor's bounded poll real and uses `settlement_guard` without poll or startup interception: select it when the end of supervision is not a total deadline (an interruption, a reader fault, an external client), because charging a poll no deadline bounds spins the supervisor and charges intervals the scenario never asked for |
+| `settle_policy_workers(ceiling)` | the settlement barrier: it runs before the clock is restored, so an unsettled worker keeps the timeline armed instead of mixing logical and wall time |
+
+Use `tests.process_policy_timeline`, not a new per-file timeline, for a fake-child
+`run_streaming`/`collect_streams` scenario or an `OwnedProcess` lifecycle
+scenario whose budget is the subject. Assert which boundaries charged
+(`timeline.charged_polls`, `timeline.charged_stages`) rather than measuring a
+watch, and keep reader readiness, joins and completion observation on real
+synchronization. Do not apply it to a real-pipe or real-process scenario: its
+wall-clock bound is the behaviour. A scenario whose path contains no policy-budget
+wait at all — a cancellation whose every stage settles on the first observation —
+gains nothing from the timeline and keeps the real time reference.
+
+Verified with:
+
+```bash
+.venv/bin/python -m pytest tests/test_npm_environment_phase3_deadline.py \
+  tests/test_npm_environment_streaming.py \
+  tests/test_npm_environment_phase4_lifecycle.py \
+  -n 8 --dist loadfile --tb=short -q
+```
+
+#### New timing-sensitive tests
+
+Reach for the shared support before writing anything local:
+`CallableClock` at an already-injected callable clock seam (heartbeat, sink
+latency, TTL) instead of another local `_FakeClock`; `await_condition` instead of
+`time.sleep`; `policy_timeline`/`policy_scenario` instead of a file-private clock
+or a widened production budget. Never raise a policy deadline, grace or stage cap
+to make a test pass: pass a smaller value to an existing public policy input, or
+put the budget on the shared timeline.
 
 #### Real watchdogs
 

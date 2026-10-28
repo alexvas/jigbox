@@ -29,6 +29,8 @@ from docker.npm_environment import (
 )
 from docker.npm_environment.lifecycle import LifecyclePolicy, run_captured
 from docker.process import OwnedProcess
+from tests.clock_support import await_event
+from tests.process_policy_timeline import policy_scenario
 from tests.test_npm_environment_phase4_lifecycle import _observed_children
 
 
@@ -272,6 +274,7 @@ class ConsumerSignatureCharacterizationTests(unittest.TestCase):
 
 
 class CloseStreamOwnerInternalsTests(unittest.TestCase):
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_close_stream_owners_attempts_each_independently(self):
         proc = _Phase6bProc(pre_exited=True)
         with _record_process_ownership() as recorder:
@@ -285,6 +288,7 @@ class CloseStreamOwnerInternalsTests(unittest.TestCase):
         self.assertEqual(proc.stdout.close_attempts, 1)
         self.assertEqual(proc.stderr.close_attempts, 1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_close_stream_owners_collects_every_failure_once(self):
         first, second = OSError("stdout close failed"), OSError("stderr close failed")
         proc = _Phase6bProc(
@@ -298,6 +302,7 @@ class CloseStreamOwnerInternalsTests(unittest.TestCase):
         self.assertEqual(proc.stdout.close_attempts, 1)
         self.assertEqual(proc.stderr.close_attempts, 1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_reader_failure_closes_each_stream_exactly_once(self):
         proc = _Phase6bProc(
             stdout_fail_read=True,
@@ -316,6 +321,7 @@ class CloseStreamOwnerInternalsTests(unittest.TestCase):
         self.assertTrue(proc.terminated)
         _assert_no_supported_workers(self)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_one_stream_close_failure_does_not_skip_the_other(self):
         proc = _Phase6bProc(
             stdout_fail_read=True,
@@ -330,6 +336,7 @@ class CloseStreamOwnerInternalsTests(unittest.TestCase):
         self.assertTrue(proc.stderr.closed)
         _assert_no_supported_workers(self)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_repeated_cleanup_hooks_issue_no_second_close(self):
         proc = _Phase6bProc(
             stdout_fail_read=True,
@@ -346,6 +353,7 @@ class CloseStreamOwnerInternalsTests(unittest.TestCase):
         recorder.assert_terminal_and_at_most_once(self)
         _assert_no_supported_workers(self)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_deadline_cleanup_closes_each_stream_once(self):
         proc = _Phase6bProc(never_exit=True)
         with _record_process_ownership() as recorder:
@@ -356,6 +364,95 @@ class CloseStreamOwnerInternalsTests(unittest.TestCase):
         recorder.assert_terminal_and_at_most_once(self)
         self.assertEqual(proc.stdout.close_attempts, 1)
         self.assertEqual(proc.stderr.close_attempts, 1)
+        # The 0.2-second total deadline is logical policy time here: bounded
+        # 0.01-second supervisor polls charged it, not scheduler delay.
+        self.assertEqual(self.policy_timeline.charged_polls[:20], (0.01,) * 20)
+        self.assertGreaterEqual(self.policy_timeline.elapsed(), 0.2)
+        _assert_no_supported_workers(self)
+
+
+class NoDeadlineSupervisionTests(unittest.TestCase):
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
+    def test_owned_supervision_polls_charge_nothing_before_cleanup(self):
+        self._assert_uncharged_supervision("owned")
+
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
+    def test_streaming_supervision_polls_charge_nothing_before_reader_failure(self):
+        self._assert_uncharged_supervision("streaming")
+
+    def _assert_uncharged_supervision(self, client):
+        proc = _Phase6bProc(stdout_fail_read=client == "streaming")
+        polled, reading, release = (threading.Event() for _ in range(3))
+        start_supervisor = OwnedProcess._start_supervisor
+        original_read = proc.stdout.read
+        results, errors = [], []
+        owner = launcher = None
+
+        def supervise(active):
+            start_supervisor(active)
+            wait = active._request.wait
+            polls = 0
+
+            def observed_wait(timeout=None):
+                nonlocal polls
+                result = wait(timeout)
+                polls += 1
+                if polls >= 3:
+                    polled.set()
+                return result
+
+            patches.enter_context(
+                mock.patch.object(active._request, "wait", observed_wait)
+            )
+
+        def read(size):
+            reading.set()
+            release.wait()
+            return original_read(size)
+
+        def stream():
+            try:
+                results.append(_run_streaming(proc, grace=0.3))
+            except BaseException as error:
+                errors.append(error)
+
+        if client == "streaming":
+            proc.stdout.read = read
+        with (
+            contextlib.ExitStack() as patches,
+            mock.patch.object(OwnedProcess, "_start_supervisor", supervise),
+            _record_process_ownership() as recorder,
+        ):
+            try:
+                if client == "owned":
+                    owner = _owned(proc)
+                else:
+                    launcher = threading.Thread(target=stream)
+                    launcher.start()
+                    await_event(reading, 5, name="reader failure held")
+                # Multiple real supervisor iterations while no cleanup has
+                # been requested must never spend logical policy time.
+                await_event(polled, 5, name="no-deadline supervision polls observed")
+                active = owner if owner is not None else recorder.processes[0]
+                self.assertTrue(active._supervising)
+                self.assertIsNone(active._deadline)
+                self.assertFalse(proc.terminated)
+                self.assertEqual(self.policy_timeline.charged_polls, ())
+                self.assertEqual(self.policy_timeline.clock.journal(), ())
+                self.assertEqual(self.policy_timeline.elapsed(), 0)
+            finally:
+                release.set()
+                if owner is not None:
+                    owner.shutdown()
+                    self.assertTrue(owner.wait_cleanup(2).complete)
+                if launcher is not None and launcher.ident is not None:
+                    launcher.join(5)
+                    self.assertFalse(launcher.is_alive())
+        self.assertFalse(errors)
+        if client == "streaming":
+            self.assertEqual(len(results), 1)
+            self.assertIsInstance(results[0].get("error"), StreamReaderFailure)
+        self.assertEqual(self.policy_timeline.charged_polls, ())
         _assert_no_supported_workers(self)
 
 
@@ -425,6 +522,7 @@ class PostLaunchSetupFaultTests(unittest.TestCase):
     def test_second_reader_construction_failure_releases_owners_and_reaps(self):
         self._construction(1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_supervisor_start_failure_releases_owners_and_reaps(self):
         proc = _Phase6bProc()
         with mock.patch.object(
@@ -440,6 +538,7 @@ class PostLaunchSetupFaultTests(unittest.TestCase):
         self.assertTrue(proc.terminated and proc.reaped)
         _assert_no_supported_workers(self)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_launch_callback_failure_closes_owners_and_reaps(self):
         proc = _Phase6bProc()
         error = RuntimeError("launch callback failed")
@@ -465,6 +564,7 @@ class StreamCleanupPrecedenceTests(unittest.TestCase):
         _assert_no_supported_workers(self)
         return result
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_oserror_close_in_either_stream_releases_sibling(self):
         for position in ("stdout", "stderr"):
             with self.subTest(position=position):
@@ -477,6 +577,7 @@ class StreamCleanupPrecedenceTests(unittest.TestCase):
                     self._run_reader_failure(proc).get("error"), StreamReaderFailure
                 )
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_unexpected_close_defect_in_either_stream_releases_sibling(self):
         for position in ("stdout", "stderr"):
             with self.subTest(position=position):
@@ -488,6 +589,7 @@ class StreamCleanupPrecedenceTests(unittest.TestCase):
                 )
                 self.assertIs(self._run_reader_failure(proc).get("error"), error)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_reader_failure_with_close_defect_retains_defect_once(self):
         error = RuntimeError("close defect")
         proc = _Phase6bProc(
@@ -502,6 +604,7 @@ class StreamCleanupPrecedenceTests(unittest.TestCase):
         status = error.cleanup.cleanup_status
         self.assertEqual(sum(f.error is error for f in status.failures), 1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_close_interruption_in_either_stream_releases_sibling(self):
         for position in ("stdout", "stderr"):
             with self.subTest(position=position):
@@ -513,6 +616,7 @@ class StreamCleanupPrecedenceTests(unittest.TestCase):
                 )
                 self.assertIs(self._run_reader_failure(proc).get("error"), error)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_setup_failure_with_cleanup_defect_keeps_defect_authority(self):
         defect, primary = RuntimeError("cleanup defect"), RuntimeError("setup failure")
         proc = _Phase6bProc(pre_exited=True, stdout_close_error=defect)
@@ -536,6 +640,7 @@ class StreamCleanupPrecedenceTests(unittest.TestCase):
 
 
 class CloseAuthorityPrecedenceTests(unittest.TestCase):
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_operation_interruption_survives_each_close_failure(self):
         for position in ("stdout", "stderr"):
             for close_error in (
@@ -562,6 +667,7 @@ class CloseAuthorityPrecedenceTests(unittest.TestCase):
                     self.assertEqual(proc.stdout.close_attempts, 1)
                     self.assertEqual(proc.stderr.close_attempts, 1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_close_interruption_outranks_an_ordinary_operation_failure(self):
         primary, interruption = (
             RuntimeError("operation failed"),
@@ -576,6 +682,7 @@ class CloseAuthorityPrecedenceTests(unittest.TestCase):
 
 
 class ReapingBeforeCloseAuthorityTests(unittest.TestCase):
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_collection_setup_failure_reaps_before_close_defect(self):
         proc = _Phase6bProc(stderr_close_error=RuntimeError("close defect"))
 
@@ -674,6 +781,7 @@ class PreparedAdapterFaultTests(unittest.TestCase):
             return run_captured(("client",), policy=LifecyclePolicy(0.2))
         return DockerRunExecutor().run_streaming(("client",), grace_seconds=0.2)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_first_and_second_real_owner_lock_failure_precede_main_launch(self):
         original = process_module._prepare_stream
         for client in ("captured", "streaming"):
@@ -712,6 +820,7 @@ class PreparedAdapterFaultTests(unittest.TestCase):
                     self.assertEqual(proc.stdout.close_attempts, 0)
                     self.assertEqual(proc.stderr.close_attempts, 0)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_policy_preparation_failure_precedes_streaming_main_launch(self):
         error = RuntimeError("policy preparation")
         proc = _Phase6bProc(pre_exited=True)
@@ -750,6 +859,7 @@ class PreparedAdapterFaultTests(unittest.TestCase):
         self.assertEqual(proc.stdout.close_attempts, 0)
         self.assertEqual(proc.stderr.close_attempts, 0)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_first_ordinary_transfer_then_second_interruption_identity(self):
         for client in ("captured", "streaming"):
             with self.subTest(client=client):
@@ -822,12 +932,15 @@ class CapturedSetupFaultTests(unittest.TestCase):
         self.assertTrue(owner.wait_cleanup(0.5).complete)
         self._assert_clean(proc, outcome)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_first_pipe_adoption_failure_stops_and_reaps(self):
         self._transfer_fault(0)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_second_pipe_adoption_failure_stops_and_reaps(self):
         self._transfer_fault(1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_descriptor_configuration_failure_stops_and_reaps(self):
         proc = _Phase6bProc(pre_exited=True)
         proc.stdout, proc.stderr = _FilenoPipe(), _FilenoPipe()
@@ -851,12 +964,14 @@ class CapturedSetupFaultTests(unittest.TestCase):
         with mock.patch.object(OwnedProcess, "_start_reader", start):
             return self._run(proc)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_first_reader_start_failure_stops_and_reaps(self):
         proc = _Phase6bProc(pre_exited=True)
         _, outcome = self._start_fault(proc, 0, RuntimeError("reader start failed"))
         self.assertIsInstance(outcome.errors[0], RuntimeError)
         self._assert_clean(proc, outcome)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_second_reader_start_failure_stops_first_reader_and_reaps(self):
         proc = _Phase6bProc(pre_exited=True)
         _, outcome = self._start_fault(proc, 1, RuntimeError("reader start failed"))
@@ -894,6 +1009,7 @@ class CapturedSetupFaultTests(unittest.TestCase):
         self.assertIsNotNone(children[0].returncode)
         _assert_no_supported_workers(self)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_setup_failure_with_ordinary_close_failure_keeps_setup_primary(self):
         proc = _Phase6bProc(
             pre_exited=True, stderr_close_error=OSError("ordinary close failure")
@@ -908,6 +1024,7 @@ class CapturedSetupFaultTests(unittest.TestCase):
         )
         self._assert_clean(proc, outcome)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_setup_failure_with_unexpected_close_defect_takes_authority(self):
         proc = _Phase6bProc(
             pre_exited=True, stderr_close_error=RuntimeError("close defect")
@@ -919,6 +1036,7 @@ class CapturedSetupFaultTests(unittest.TestCase):
         )
         self._assert_clean(proc, outcome)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_setup_failure_with_close_interruption_takes_authority(self):
         interruption = KeyboardInterrupt("close interrupted")
         proc = _Phase6bProc(pre_exited=True, stderr_close_error=interruption)
@@ -931,6 +1049,7 @@ class CapturedSetupFaultTests(unittest.TestCase):
         )
         self._assert_clean(proc)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_partial_reader_startup_with_close_defect_stops_first_reader(self):
         proc = _Phase6bProc(
             pre_exited=True, stderr_close_error=RuntimeError("close defect")
@@ -943,6 +1062,7 @@ class CapturedSetupFaultTests(unittest.TestCase):
 
 
 class LifecyclePrimitiveOwnerTests(unittest.TestCase):
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_close_descriptors_uses_owned_stream_release(self):
         proc = _Phase6bProc(pre_exited=True)
         owner = _owned(proc)
@@ -951,6 +1071,7 @@ class LifecyclePrimitiveOwnerTests(unittest.TestCase):
         self.assertEqual(proc.stdout.close_attempts, 1)
         self.assertEqual(proc.stderr.close_attempts, 1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", model_poll=False)
     def test_close_descriptors_attempts_independent_streams_once(self):
         proc = _Phase6bProc(pre_exited=True, stdout_close_error=OSError("one"))
         owner = _owned(proc)
@@ -960,6 +1081,7 @@ class LifecyclePrimitiveOwnerTests(unittest.TestCase):
         self.assertEqual(proc.stdout.close_attempts, 1)
         self.assertEqual(proc.stderr.close_attempts, 1)
 
+    @policy_scenario(stage_label="npm-6b-policy-stage", poll_label="npm-total-deadline")
     def test_reap_process_closes_owned_pipes_once(self):
         proc = _Phase6bProc(never_exit=True)
         owner = None

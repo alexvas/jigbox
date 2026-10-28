@@ -718,9 +718,11 @@ def test_startup_sigint_retains_report_through_the_original_cli_boundary():
     reader = renderer_fixture._ServeOnceThenBlock
     releases, threads = [], []
 
-    def observed_reader(data, released, served):
+    def observed_reader(data, released, served, parked=None):
+        # Follows the fixture reader's current signature: *parked* is its named
+        # entry barrier, which stays the fixture's own event here.
         releases.append(released)
-        return reader(data, released, served)
+        return reader(data, released, served, parked)
 
     def delayed_start(thread):
         start(thread)

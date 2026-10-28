@@ -66,6 +66,7 @@ from docker.versioning.pi_assembly import (
     route_overflow_diagnostic,
     structured_diagnostic_for,
 )
+from tests.clock_support import await_condition
 
 RESEARCH_URL = (
     "https://registry.npmjs.org/npm-http-research-fixture/-/"
@@ -607,8 +608,15 @@ class TestRendererFailureIsolation(unittest.TestCase):
             _envelopes([_fetch_line(latency=15)], NetworkUrlDisplay.REDACTED)[0]
         )
         self.assertTrue(session.shutdown())
+        # Named settlement barrier replaces the blind quiet period: the actor
+        # thread is gone, so any further renderer operation would need a worker
+        # that no longer exists - no time window is being bet on.
+        await_condition(
+            lambda: not session.worker.is_alive,
+            1.0,
+            name="presentation worker settled after successful completion",
+        )
         settled = len(renderer.calls)
-        time.sleep(0.1)
         self.assertEqual(settled, len(renderer.calls))
 
 

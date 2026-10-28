@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,18 +31,28 @@ from docker.versioning.digest_identity import DigestIdentity
 
 
 def _acquire_pristine_lock(
-    checkout: str, start: multiprocessing.Event, results: multiprocessing.Queue
+    checkout: str,
+    start: multiprocessing.Event,
+    results: multiprocessing.Queue,
+    released: multiprocessing.Event,
 ) -> None:
     """Child-process helper for concurrent first-build lock bootstrap."""
     start.wait()
     try:
         with acquire_jigbox_project_build_lock(checkout):
             results.put("acquired")
-            time.sleep(0.2)
+            # Release barrier, not a fixed hold: the winner keeps the build lock
+            # until the parent has collected every contender's outcome, so a
+            # rejected contender provably attempted while the lock was held.
+            if not released.wait(10):
+                raise TimeoutError("parent did not release the build-lock barrier")
     except BuildTransactionError as exc:
         results.put(str(exc))
     except BaseException as exc:
         results.put(f"unexpected: {type(exc).__name__}: {exc}")
+        # An acquired outcome was already published: a late barrier failure
+        # must also be observable through the child's nonzero exit status.
+        raise
 
 
 def _newest_generation_blobs(paths) -> list[str]:
@@ -83,25 +92,82 @@ class BuildTransactionTest(unittest.TestCase):
         checkout.mkdir()
         context = multiprocessing.get_context("fork")
         start = context.Event()
+        released = context.Event()
         results = context.Queue()
         workers = [
             context.Process(
-                target=_acquire_pristine_lock, args=(str(checkout), start, results)
+                target=_acquire_pristine_lock,
+                args=(str(checkout), start, results, released),
             )
             for _ in range(4)
         ]
-        for worker in workers:
-            worker.start()
-        start.set()
-        for worker in workers:
-            worker.join(timeout=5)
-            self.assertFalse(worker.is_alive(), "lock contender did not terminate")
-        outcomes = [results.get(timeout=1) for _ in workers]
+        try:
+            for worker in workers:
+                worker.start()
+            start.set()
+            # Collected before release: every contender reports its outcome
+            # while the winner still holds the lock.
+            outcomes = [results.get(timeout=10) for _ in workers]
+        finally:
+            primary = sys.exception()
+            released.set()
+            start.set()  # Also release already-started children after start failure.
+            failures = []
+            for worker in workers:
+                if worker.pid is None:
+                    continue
+                try:
+                    worker.join(timeout=10)
+                    if worker.is_alive() or worker.exitcode != 0:
+                        raise AssertionError(
+                            f"lock contender did not settle successfully: "
+                            f"pid={worker.pid}, exitcode={worker.exitcode}"
+                        )
+                except BaseException as error:
+                    failures.append(error)
+            if failures:
+                if primary is not None:
+                    for error in failures:
+                        primary.add_note(f"contender settlement also failed: {error!r}")
+                else:
+                    raise AssertionError(f"contender settlement failed: {failures!r}")
         self.assertIn("acquired", outcomes)
         self.assertTrue(
             all(value == "acquired" or "active build" in value for value in outcomes),
             outcomes,
         )
+        # The barrier makes the serialization exact rather than probabilistic.
+        self.assertEqual(1, outcomes.count("acquired"), outcomes)
+
+    def test_pristine_lock_release_timeout_is_reported_and_raised(self) -> None:
+        start, released, results = mock.Mock(), mock.Mock(), mock.Mock()
+        released.wait.return_value = False
+        with mock.patch(__name__ + ".acquire_jigbox_project_build_lock"):
+            with self.assertRaisesRegex(TimeoutError, "parent did not release"):
+                _acquire_pristine_lock(str(self.checkout), start, results, released)
+        released.wait.assert_called_once_with(10)
+        self.assertEqual("acquired", results.put.call_args_list[0].args[0])
+        self.assertIn("unexpected: TimeoutError", results.put.call_args.args[0])
+
+    def test_pristine_lock_parent_failure_releases_and_settles_all_contenders(self):
+        failure = AssertionError("injected outcome collection failure")
+        context = mock.Mock()
+        start, released = mock.Mock(), mock.Mock()
+        context.Event.side_effect = [start, released]
+        context.Queue.return_value.get.side_effect = failure
+        workers = [mock.Mock(pid=index + 1, exitcode=0) for index in range(4)]
+        for worker in workers:
+            worker.is_alive.return_value = False
+        workers[0].join.side_effect = RuntimeError("injected first join failure")
+        context.Process.side_effect = workers
+        with mock.patch.object(multiprocessing, "get_context", return_value=context):
+            with self.assertRaises(AssertionError) as caught:
+                self.test_simultaneous_pristine_checkout_bootstrap_serializes_builds()
+        self.assertIs(caught.exception, failure)
+        self.assertTrue(any("first join failure" in note for note in failure.__notes__))
+        released.set.assert_called_once_with()
+        for worker in workers:
+            worker.join.assert_called_once_with(timeout=10)
 
     def test_competing_process_is_rejected_before_any_mutation(self) -> None:
         with acquire_jigbox_project_build_lock(self.checkout):

@@ -27,8 +27,8 @@ import inspect
 import io
 import signal
 import threading
-import time
 import unittest
+from collections.abc import Callable
 
 from docker.npm_environment.streaming import (
     TAIL_BYTES,
@@ -54,6 +54,7 @@ from docker.versioning.npm_diagnostic_stream import (
     make_stream_factory,
     project_tail,
 )
+from tests.clock_support import await_condition
 
 _REDACTED = "<redacted>"
 
@@ -453,6 +454,24 @@ class TestConsumablePerLineFacts(unittest.TestCase):
         self.assertEqual(stream._projector.take_facts(), ((), ()))
 
 
+def _signal_after(
+    barriers: tuple[tuple[Callable[[], bool], float, str], ...],
+    failures: list[BaseException],
+) -> None:
+    """Deliver SIGINT only once every named entry barrier holds.
+
+    A barrier that never holds is recorded and the interruption is still
+    delivered, so the scenario fails by name instead of parking every reader on
+    its fixture ceiling.
+    """
+    try:
+        for predicate, ceiling, name in barriers:
+            await_condition(predicate, ceiling, name=name)
+    except BaseException as error:  # pragma: no cover - failure path
+        failures.append(error)
+    signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+
 class TestCollectionAbortFinalization(unittest.TestCase):
     """A forced EOF must fail closed; a clean EOF stays unchanged.
 
@@ -477,11 +496,14 @@ class TestCollectionAbortFinalization(unittest.TestCase):
         return factory
 
     @staticmethod
-    def _blocked_reader(prefix, fed, release):
+    def _blocked_reader(prefix, fed, release, parked=None):
         def read(n: int) -> bytes:
             if not fed.is_set():
                 fed.set()
                 return prefix
+            if parked is not None:
+                # Entry barrier: this reader is now inside its blocking read.
+                parked.set()
             release.wait(5.0)
             return b""
 
@@ -532,9 +554,13 @@ class TestCollectionAbortFinalization(unittest.TestCase):
         created: dict = {}
         fed = threading.Event()
         release = threading.Event()
+        stdout_parked = threading.Event()
+        stderr_parked = threading.Event()
+        barriers: list[BaseException] = []
         delivered: list[StreamChunk] = []
 
-        def read_stderr(n: int) -> bytes:
+        def read_stderr(n: int, stderr_parked=stderr_parked) -> bytes:
+            stderr_parked.set()
             release.wait(5.0)
             return b""
 
@@ -542,15 +568,32 @@ class TestCollectionAbortFinalization(unittest.TestCase):
             release.set()
 
         def interrupt() -> None:
-            self.assertTrue(fed.wait(5.0))
-            time.sleep(0.1)
-            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            # Named entry barriers replace the blind delay: both readers have
+            # published that they are parked inside their blocking read, so the
+            # interruption lands while collection is live.
+            _signal_after(
+                (
+                    (
+                        stdout_parked.is_set,
+                        5.0,
+                        "stdout reader parked in the blocked read",
+                    ),
+                    (
+                        stderr_parked.is_set,
+                        5.0,
+                        "stderr reader parked in the blocked read",
+                    ),
+                ),
+                barriers,
+            )
 
         timer = threading.Thread(target=interrupt, daemon=True)
         timer.start()
         with self.assertRaises(KeyboardInterrupt):
             collect_streams(
-                stdout_read=self._blocked_reader(self._PREFIX, fed, release),
+                stdout_read=self._blocked_reader(
+                    self._PREFIX, fed, release, stdout_parked
+                ),
                 stderr_read=read_stderr,
                 sink=delivered.append,
                 stream_factory=self._capturing_factory(created),
@@ -564,6 +607,7 @@ class TestCollectionAbortFinalization(unittest.TestCase):
         tail = created["stdout"].tail()
         self.assertIn(INCOMPLETE_TOKEN_MARKER, tail)
         self.assertNotIn("%68%74", tail)
+        self.assertEqual([], [str(error) for error in barriers])
         _assert_no_workers(self)
 
     def test_caller_abort_signal_reaches_both_readers(self):
@@ -577,23 +621,43 @@ class TestCollectionAbortFinalization(unittest.TestCase):
         abort = threading.Event()
         delivered: list[StreamChunk] = []
 
-        def read_stdout(n: int) -> bytes:
+        stdout_parked = threading.Event()
+        stderr_parked = threading.Event()
+        barriers: list[BaseException] = []
+
+        def read_stdout(n: int, stdout_parked=stdout_parked) -> bytes:
             if not fed_out.is_set():
                 fed_out.set()
                 return b"npm status %68%74"
+            stdout_parked.set()
             release.wait(5.0)
             return b""
 
-        def read_stderr(n: int) -> bytes:
+        def read_stderr(n: int, stderr_parked=stderr_parked) -> bytes:
             if not fed_err.is_set():
                 fed_err.set()
                 return b"npm error %68%74"
+            stderr_parked.set()
             release.wait(5.0)
             return b""
 
         def cancel() -> None:
-            self.assertTrue(fed_out.wait(5.0) and fed_err.wait(5.0))
-            time.sleep(0.1)
+            # Named entry barriers replace the blind delay: the abort is raised
+            # only once both readers are parked in their blocking read, which is
+            # exactly the window the supervisor's signal must cover.
+            try:
+                await_condition(
+                    stdout_parked.is_set,
+                    5.0,
+                    name="stdout reader parked in the blocked read",
+                )
+                await_condition(
+                    stderr_parked.is_set,
+                    5.0,
+                    name="stderr reader parked in the blocked read",
+                )
+            except BaseException as error:  # pragma: no cover - failure path
+                barriers.append(error)
             abort.set()
             release.set()
 
@@ -608,6 +672,7 @@ class TestCollectionAbortFinalization(unittest.TestCase):
             abort_event=abort,
         )
         helper.join(5.0)
+        self.assertEqual([], [str(error) for error in barriers])
         live = "".join(chunk.text for chunk in delivered)
         self.assertIn(INCOMPLETE_TOKEN_MARKER, live)
         self.assertNotIn("%68%74", live)
@@ -669,9 +734,13 @@ class TestCollectionAbortFinalization(unittest.TestCase):
         created: dict = {}
         fed = threading.Event()
         release = threading.Event()
+        stdout_parked = threading.Event()
+        stderr_parked = threading.Event()
+        barriers: list[BaseException] = []
         delivered: list[StreamChunk] = []
 
-        def read_stderr(n: int) -> bytes:
+        def read_stderr(n: int, stderr_parked=stderr_parked) -> bytes:
+            stderr_parked.set()
             release.wait(5.0)
             return b""
 
@@ -679,15 +748,31 @@ class TestCollectionAbortFinalization(unittest.TestCase):
             release.set()
 
         def interrupt() -> None:
-            self.assertTrue(fed.wait(5.0))
-            time.sleep(0.1)
-            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            # Named entry barriers replace the blind delay: both readers are
+            # parked inside their blocking read when the interruption lands.
+            _signal_after(
+                (
+                    (
+                        stdout_parked.is_set,
+                        5.0,
+                        "stdout reader parked in the blocked read",
+                    ),
+                    (
+                        stderr_parked.is_set,
+                        5.0,
+                        "stderr reader parked in the blocked read",
+                    ),
+                ),
+                barriers,
+            )
 
         timer = threading.Thread(target=interrupt, daemon=True)
         timer.start()
         with self.assertRaises(KeyboardInterrupt):
             collect_streams(
-                stdout_read=self._blocked_reader(self._HOST_PATH_PREFIX, fed, release),
+                stdout_read=self._blocked_reader(
+                    self._HOST_PATH_PREFIX, fed, release, stdout_parked
+                ),
                 stderr_read=read_stderr,
                 sink=delivered.append,
                 stream_factory=self._host_path_factory(created),
@@ -697,6 +782,7 @@ class TestCollectionAbortFinalization(unittest.TestCase):
             )
         timer.join(5.0)
         self._assert_host_path_fail_closed(delivered, created)
+        self.assertEqual([], [str(error) for error in barriers])
         _assert_no_workers(self)
 
 

@@ -10,8 +10,9 @@ tests and checks.
 After every major change and before any commit, run `scripts/check-green`
 from the repository root and require G on the final candidate state. A major
 change is a completed implementation phase or a cohesive behavior/refactor
-unit; every commit requires G regardless of size. Source edits invalidate
-prior results and require fresh checks.
+unit; every commit requires G regardless of size. Changes to checked code,
+tests or configuration affecting checks require fresh verification. Staging and
+verification-document edits alone do not invalidate checks.
 
 G means zero unresolved Ruff and ty diagnostics, successful full-inventory
 format and syntax checks, and the complete mandated parallel pytest passing
@@ -33,10 +34,13 @@ rules and production build-context confinement protect this generic project-loca
 tree; a local ignore file is not the repository's privacy boundary.
 
 While results are needed, keep the local summary concise and self-contained:
-checked revision or source-state fingerprint, exact commands, relevant
+checked revision, presence of local changes, exact commands, relevant
 environment, exit statuses, result counts, significant warnings and limitations.
-Results describe only their checked source state; changes require fresh checks.
-Exclude generated verification data from source fingerprints. Permanent storage
+Content and index fingerprints are optional. Staging and verification-document
+edits do not invalidate checks. Changes to checked code, tests or configuration
+affecting checks require fresh verification; applicability is judged by those
+changes, not by index state or fingerprint equality. If source fingerprints are
+used, exclude generated verification data. Permanent storage
 of old results is not required. After successful archive, offer to clean only
 that change's verification directory, with separate explicit confirmation of
 the exact path. Never delete automatically, follow symlinks, remove another

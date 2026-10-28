@@ -20,7 +20,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -95,10 +94,11 @@ from docker.versioning.npm_diagnostic_stream import (  # noqa: E402
     make_stream_factory,
     project_tail,
 )
-from tests.clock_support import ManualClock, await_event  # noqa: E402
+from tests.clock_support import ManualClock, await_condition, await_event  # noqa: E402
 from tests.dispatcher_finalization_support import (  # noqa: E402
     GuaranteedFinalization,
 )
+from tests.process_policy_timeline import policy_scenario  # noqa: E402
 
 _IMAGE = "sha256:" + "a" * 64
 _NODE = "24.18.0"
@@ -2572,6 +2572,11 @@ class TestReaderFailure(unittest.TestCase):
         self.assertNotIn(secret, detail)
         self.assertLessEqual(len(detail.encode("utf-8")), READER_FAILURE_DETAIL_BYTES)
 
+    @policy_scenario(
+        stage_label="npm-streaming-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     def test_run_streaming_reader_failure_unblocks_blocked_sibling(self):
         import docker.npm_environment.execution as execution_module
 
@@ -2724,12 +2729,16 @@ class TestReaderFailure(unittest.TestCase):
         blocked = threading.Event()
         unblock = threading.Event()
 
+        stderr_blocked = threading.Event()
+        barriers: list[BaseException] = []
+
         def stdout_read(n: int) -> bytes:
             blocked.set()
             unblock.wait(5.0)
             return b""
 
-        def stderr_read(n: int) -> bytes:
+        def stderr_read(n: int, stderr_blocked=stderr_blocked) -> bytes:
+            stderr_blocked.set()
             unblock.wait(5.0)
             return b""
 
@@ -2747,8 +2756,22 @@ class TestReaderFailure(unittest.TestCase):
             )
 
         def interrupt() -> None:
-            self.assertTrue(blocked.wait(5.0))
-            time.sleep(0.1)
+            # Named entry barriers replace the blind delay: both readers have
+            # published that they are parked inside their blocking read, so the
+            # interruption lands while collection is live.  A barrier that never
+            # holds is recorded and the interruption is still delivered, so the
+            # scenario fails by name instead of parking on the fixture ceiling.
+            try:
+                await_condition(
+                    blocked.is_set, 5.0, name="stdout reader parked in the blocked read"
+                )
+                await_condition(
+                    stderr_blocked.is_set,
+                    5.0,
+                    name="stderr reader parked in the blocked read",
+                )
+            except BaseException as error:  # pragma: no cover - failure path
+                barriers.append(error)
             signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 
         timer = threading.Thread(target=interrupt, daemon=True)
@@ -2777,8 +2800,14 @@ class TestReaderFailure(unittest.TestCase):
         ):
             self.assertNotIn(fragment, rendered)
         self.assertIn("interruption cleanup failed", rendered)
+        self.assertEqual([], [str(error) for error in barriers])
         _assert_no_workers(self)
 
+    @policy_scenario(
+        stage_label="npm-streaming-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     def test_run_streaming_close_failure_is_secondary_context(self):
         import docker.npm_environment.execution as execution_module
 
@@ -2803,6 +2832,17 @@ class TestReaderFailure(unittest.TestCase):
             thread.join(5.0)
         self.assertFalse(thread.is_alive(), "run_streaming hung during pipe cleanup")
 
+        # Representative timeline proof for this file's policy rows: the
+        # pending-stage reserve of the streaming cleanup was consumed as charged
+        # policy time on the shared timeline, while the supervisor's bounded
+        # poll (whose end is a reader fault here, not a total deadline) stayed
+        # real and charged nothing.
+        self.assertTrue(
+            self.policy_timeline.charged_stages,
+            "the streaming cleanup charged no policy stage time",
+        )
+        self.assertFalse(self.policy_timeline.charged_polls)
+
         exc = result.get("error")
         self.assertIsInstance(exc, StreamReaderFailure)
         assert isinstance(exc, StreamReaderFailure)
@@ -2823,6 +2863,11 @@ class TestReaderFailure(unittest.TestCase):
         self.assertGreaterEqual(stderr_pipe.close_attempts, 1)
         _assert_no_workers(self)
 
+    @policy_scenario(
+        stage_label="npm-streaming-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     def test_run_streaming_close_failure_reaps_before_raising(self):
         import docker.npm_environment.execution as execution_module
 
@@ -2862,6 +2907,11 @@ class TestReaderFailure(unittest.TestCase):
         self.assertGreaterEqual(stderr_pipe.close_attempts, 1)
         _assert_no_workers(self)
 
+    @policy_scenario(
+        stage_label="npm-streaming-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     def test_run_streaming_reader_failure_close_note_is_url_free(self):
         import docker.npm_environment.execution as execution_module
 
@@ -2914,6 +2964,11 @@ class TestReaderFailure(unittest.TestCase):
             self.assertNotIn(fragment, rendered)
         _assert_no_workers(self)
 
+    @policy_scenario(
+        stage_label="npm-streaming-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     def test_run_streaming_close_failure_detail_is_url_free(self):
         import docker.npm_environment.execution as execution_module
 

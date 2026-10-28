@@ -59,6 +59,7 @@ from docker.versioning.host_progress import (
     InternalDirectHostEventSink,
 )
 from docker.versioning.model import NetworkUrlDisplay
+from tests.clock_support import ManualClock, await_condition
 
 
 def _diagnostic(text: str, **overrides: object) -> HostStructuredDiagnostic:
@@ -617,24 +618,52 @@ class TestOrderedInbox(unittest.TestCase):
         acquired = threading.Event()
         release = threading.Event()
 
+        contended = threading.Event()
+        condition = mailbox._condition
+
+        class ObservedCondition:
+            def __enter__(self):
+                if not condition.acquire(False):
+                    # Signal only after a real acquisition attempt failed.
+                    contended.set()
+                    condition.acquire()
+                return self
+
+            def __exit__(self, *exc):
+                condition.release()
+
+            def __getattr__(self, name):
+                return getattr(condition, name)
+
+        mailbox._condition = ObservedCondition()
+
         def holder():
             with mailbox._condition:
                 acquired.set()
-                release.wait(1)
+                release.wait()
 
-        thread = threading.Thread(target=holder)
-        thread.start()
-        self.assertTrue(acquired.wait(1))
         result = {}
+        thread = threading.Thread(target=holder)
         producer = threading.Thread(
             target=lambda: result.setdefault("ok", mailbox.admit_control(terminal))
         )
-        producer.start()
-        time.sleep(0.01)
-        self.assertTrue(producer.is_alive())
-        release.set()
-        producer.join(1)
-        thread.join(1)
+        try:
+            thread.start()
+            self.assertTrue(acquired.wait(1))
+            producer.start()
+            await_condition(
+                contended.is_set, 1.0, name="admission lock acquisition contended"
+            )
+            self.assertTrue(thread.is_alive())
+            self.assertTrue(producer.is_alive())
+            self.assertNotIn("ok", result)
+        finally:
+            release.set()
+            for worker in (producer, thread):
+                if worker.ident is not None:
+                    worker.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertFalse(producer.is_alive())
         self.assertTrue(result["ok"])
         self.assertFalse(mailbox.admission_failed)
 
@@ -811,9 +840,13 @@ class TestCapacityIndependentSessionClose(unittest.TestCase):
         )
         try:
             session.sink(_diagnostic("first diagnostic"))
-            deadline = time.monotonic() + 1
-            while len(stream.calls) < 4 and time.monotonic() < deadline:
-                time.sleep(0.001)
+            # Named readiness barrier replaces the polling loop: the first
+            # diagnostic has reached the gated stream in full.
+            await_condition(
+                lambda: len(stream.calls) >= 4,
+                1.0,
+                name="first diagnostic rendered into the gated stream",
+            )
             self.assertGreaterEqual(len(stream.calls), 4)
 
             stream.gate_next_flush()
@@ -1320,26 +1353,32 @@ class TestWorkerDeadlineServicing(unittest.TestCase):
         state = HostPresentationState(renderer, mode=HostPresentationMode.LINES)
         release = threading.Event()
         mailbox = _NeverEmptyMailbox(_diagnostic("retry"), release)
-        clock_value = [0.0]
-        worker = PresentationWorker(mailbox, state, clock=lambda: clock_value[0])
+        # One shared logical clock drives the worker's window: the scenario
+        # states the boundary it crosses instead of racing wall time.
+        clock = ManualClock()
+        worker = PresentationWorker(mailbox, state, clock=clock.monotonic)
         worker.start()
         try:
-            # Let the first event start the fixed window at t=0.
-            deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline and not renderer.calls:
-                time.sleep(0.001)
-            # Advance past the window while take() still never returns None,
-            # so only per-iteration deadline servicing can emit the summary.
-            clock_value[0] = 2.0
+            # Readiness barrier: the first admitted event has been rendered, so
+            # the fixed window started at the clock origin.
+            await_condition(
+                lambda: bool(renderer.calls),
+                2.0,
+                name="first event from the never-empty mailbox rendered",
+            )
+            # Advance past the window on the shared timeline while take() still
+            # never returns None, so only per-iteration deadline servicing can
+            # emit the summary.
+            clock.advance(2.0, label="past the fixed summary window")
             summary = "retry (repeated"
-            deadline = time.monotonic() + 1.0
-            while time.monotonic() < deadline:
-                if any(
+            await_condition(
+                lambda summary=summary: any(
                     call[0] == "durable" and summary in str(call[1])
                     for call in list(renderer.calls)
-                ):
-                    break
-                time.sleep(0.005)
+                ),
+                1.0,
+                name="busy mailbox emitted the fixed-window summary",
+            )
             self.assertTrue(
                 any(
                     call[0] == "durable" and summary in str(call[1])

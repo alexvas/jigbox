@@ -41,6 +41,7 @@ import contextlib
 import math
 import numbers
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from types import ModuleType
@@ -173,6 +174,66 @@ class ManualClock:
         if extra is not None:
             seconds.append(extra)
         return sum(seconds)
+
+
+class CallableClock:
+    """A :class:`ManualClock` exposed as a component's injected clock callable.
+
+    Some components take a zero-argument monotonic callable (an activity
+    monitor's ``clock=``/``shutdown_clock=``, an observability harness's
+    injected clock) instead of reading a module's own ``time`` reference, so
+    ``module_clock`` is the wrong tool: there is no module reference to scope.
+    This adapter is that callable, backed by the same read-pure, journalled
+    core, so an injected-seam scenario gets validated advancement and expendable
+    journal evidence instead of another local ``self.now += seconds`` fake.
+
+    ``advance_to`` is the one extra convenience such schedules need: it turns an
+    absolute scheduled deadline into exactly one explicit delta, charges nothing
+    when that deadline has already passed, and never rewinds.  Time still moves
+    only at named boundaries; no read advances it.
+    """
+
+    def __init__(self, origin: float = 0.0) -> None:
+        self._clock = ManualClock(origin=origin)
+
+    def __call__(self) -> float:
+        """Return the current logical time; touches neither time nor journal."""
+        return self._clock.monotonic()
+
+    @property
+    def now(self) -> float:
+        """Readable alias of :meth:`__call__` for scenario assertions."""
+        return self._clock.monotonic()
+
+    def advance(self, seconds: float, *, label: str | None = None) -> float:
+        """Charge one scenario boundary and return the new logical time."""
+        return self._clock.advance(seconds, label=label)
+
+    def advance_to(self, when: float, *, label: str | None = None) -> float:
+        """Charge the single delta up to absolute logical time *when*.
+
+        An already-reached or already-passed deadline charges nothing, so a
+        schedule that fires late is not silently billed for the lateness, and a
+        second arrival at the same deadline is not charged twice.
+        """
+        target = _as_real_float(when, "CallableClock.advance_to absolute time")
+        if not math.isfinite(target):
+            raise ValueError(
+                f"CallableClock.advance_to absolute time must be a finite "
+                f"number, got {target!r} (label={label!r})"
+            )
+        delta = target - self._clock.monotonic()
+        if delta <= 0.0:
+            return self._clock.monotonic()
+        return self._clock.advance(delta, label=label)
+
+    def elapsed(self) -> float:
+        """Return the charged logical time, summed from the journal."""
+        return self._clock.elapsed()
+
+    def journal(self) -> tuple[Advancement, ...]:
+        """Return the immutable advancement journal."""
+        return self._clock.journal()
 
 
 # ---------------------------------------------------------------------------
@@ -808,6 +869,7 @@ class _WaitAttachments:
         self._hook: _Replacement | None = None
         self._settlement_failure: BaseException | None = None
         self._restored = False
+        self._contexts = contextlib.ExitStack()
         self._claimed = False
         self._claim_participation()
 
@@ -876,6 +938,16 @@ class _WaitAttachments:
             replacement.undo()
         self._installed.clear()
 
+    def enter_context[T](self, context: contextlib.AbstractContextManager[T]) -> T:
+        """Keep a scenario patch installed through settlement and recovery.
+
+        Unlike the caller's ExitStack, this stack is not unwound when settlement
+        fails. Its contexts leave only after all participants have settled.
+        """
+        if self._restored:
+            raise RuntimeError("cannot install a patch on a restored attachment")
+        return self._contexts.enter_context(context)
+
     def run_settlement(self) -> None:
         """Run the scenario's settlement step, letting any failure escape."""
         if self.settle is not None:
@@ -903,6 +975,7 @@ class _WaitAttachments:
             self._hook.undo()
             self._hook = None
         self.restore()
+        self._contexts.close()
         self._restored = True
         self._release_participation()
 
@@ -1150,6 +1223,39 @@ def await_event(event: object, timeout: float, *, name: str) -> bool:
     )
 
 
+def await_condition(
+    predicate: Callable[[], bool],
+    timeout: float,
+    *,
+    name: str,
+    poll_interval: float = 0.005,
+) -> None:
+    """Wait for a real readiness condition, naming it when the ceiling expires.
+
+    This is what replaces an incidental ``time.sleep`` standing between a
+    publication and the step that depends on it: the scenario states which
+    condition must hold, the wait is bounded, no logical clock moves, and an
+    expired ceiling raises :class:`WatchdogTimeout` for that named condition
+    instead of letting the next assertion fail with an empty observation.  It is
+    real synchronization, so it must not be used where the bounded return itself
+    is the behaviour under test.
+    """
+    ceiling = _positive_interval(timeout, f"real readiness wait {name}")
+    pause = _positive_interval(poll_interval, f"readiness poll interval of {name}")
+    deadline = time.monotonic() + ceiling
+    while True:
+        if predicate():
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            raise WatchdogTimeout(
+                f"real readiness wait {name!r} expired after {ceiling!r} real "
+                f"seconds with the condition still false; the barrier or worker "
+                f"that publishes it did not settle"
+            )
+        time.sleep(min(pause, remaining))
+
+
 @contextlib.contextmanager
 def real_watchdog(
     event: object,
@@ -1217,6 +1323,28 @@ def _exit_attachment(
     if hook is not None:
         hook.undo()
     attachment.discharge()
+
+
+@contextlib.contextmanager
+def settlement_guard(
+    clock: ManualClock,
+    *,
+    settle: Callable[[], None] | None = None,
+) -> Iterator[_WaitAttachments]:
+    """Retain a clock domain until settlement, without replacing any waits.
+
+    Recovery uses ``settle_and_restore`` just like a wait attachment.
+    """
+    if settle is not None and not callable(settle):
+        raise ValueError("a settlement guard settle step must be callable")
+    attachment = _WaitAttachments(clock, (), (), settle)
+    try:
+        yield attachment
+    except BaseException as propagating:
+        _exit_attachment(attachment, None, propagating)
+        raise
+    else:
+        _exit_attachment(attachment, None, None)
 
 
 @contextlib.contextmanager

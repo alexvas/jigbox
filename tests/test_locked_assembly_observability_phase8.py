@@ -24,9 +24,9 @@ import inspect
 import json
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from docker.npm_environment import (
     LockedNpmError,
@@ -49,6 +49,7 @@ from docker.versioning.host_progress import (
     HostStepEvent,
     HostStepState,
 )
+from tests.clock_support import CallableClock, WatchdogTimeout, await_condition
 
 _IMAGE = "sha256:" + "a" * 64
 _NODE = "24.18.0"
@@ -234,21 +235,10 @@ def _step_event_index(events, step: HostStep, state: HostStepState) -> int:
     raise AssertionError(f"missing {step.value} {state.value} event")
 
 
-class _FakeClock:
-    def __init__(self, now: float = 0.0) -> None:
-        self.now = float(now)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 class _TickingWaiter:
     """Waiter that advances simulated time on every wait and never blocks."""
 
-    def __init__(self, clock: _FakeClock) -> None:
+    def __init__(self, clock: CallableClock) -> None:
         self._clock = clock
 
     def wait(self, timeout: float) -> bool:
@@ -403,15 +393,12 @@ class TestCoordinationWait(_AssemblyCase):
         def holder() -> None:
             with identity_coordination_lock(namespace, input_identity.digest):
                 entered.set()
-                release.wait(timeout=5.0)
+                release.wait()
             holder_done.set()
 
         thread = threading.Thread(target=holder)
-        thread.start()
-        self.assertTrue(entered.wait(timeout=5.0))
-
         events: list[object] = []
-        activity = HostAssemblyActivity(events.append, clock=_FakeClock())
+        activity = HostAssemblyActivity(events.append, clock=CallableClock())
 
         def run() -> None:
             assemble_environment(
@@ -423,20 +410,65 @@ class TestCoordinationWait(_AssemblyCase):
             )
 
         runner = threading.Thread(target=run)
-        runner.start()
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            if HostStep.LOCK_WAIT in _started_steps(events):
-                break
-            time.sleep(0.005)
-        self.assertIn(HostStep.LOCK_WAIT, _started_steps(events))
-        # The lock is still held; wait activity is fully non-destructive.
-        self.assertFalse(holder_done.is_set())
-        release.set()
-        runner.join(timeout=10.0)
-        thread.join(timeout=10.0)
-        self.assertFalse(runner.is_alive())
+        try:
+            thread.start()
+            await_condition(entered.is_set, 5.0, name="coordination lock holder ready")
+            runner.start()
+            # Observe the assembly's published wait while the holder remains
+            # explicitly gated, never released by an autonomous timeout.
+            await_condition(
+                lambda: HostStep.LOCK_WAIT in _started_steps(events),
+                5.0,
+                name="assembly entered the observed build-lock wait",
+            )
+            self.assertIn(HostStep.LOCK_WAIT, _started_steps(events))
+            self.assertFalse(holder_done.is_set())
+        finally:
+            release.set()
+            for worker in (runner, thread):
+                if worker.ident is not None:
+                    worker.join(timeout=10.0)
+            self.assertFalse(runner.is_alive())
+            self.assertFalse(thread.is_alive())
         self.assertTrue(holder_done.is_set())
+
+    def test_readiness_failures_settle_coordination_workers(self):
+        for ready_boundary in (1, 2):
+            for error_type in (AssertionError, WatchdogTimeout, KeyboardInterrupt):
+                with self.subTest(boundary=ready_boundary, error_type=error_type):
+                    self._check_readiness_failure(ready_boundary, error_type)
+
+    def _check_readiness_failure(self, ready_boundary, error_type):
+        primary = error_type("injected readiness failure")
+        threads = []
+        real_thread = threading.Thread
+        calls = 0
+        real_wait = await_condition
+
+        def new_thread(*args, **kwargs):
+            thread = real_thread(*args, **kwargs)
+            threads.append(thread)
+            return thread
+
+        def ready(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == ready_boundary:
+                raise primary
+            return real_wait(*args, **kwargs)
+
+        with (
+            mock.patch.object(threading, "Thread", side_effect=new_thread),
+            mock.patch(__name__ + ".await_condition", side_effect=ready),
+            self.assertRaises(error_type) as caught,
+        ):
+            self.test_lock_wait_is_observed_without_timeout_or_ownership_change()
+        self.assertIs(caught.exception, primary)
+        self.assertGreaterEqual(len(threads), 2)
+        self.assertIsNotNone(threads[0].ident)
+        if ready_boundary == 2:
+            self.assertIsNotNone(threads[1].ident)
+        self.assertTrue(all(not worker.is_alive() for worker in threads))
 
 
 class TestCacheReuse(_AssemblyCase):
@@ -489,7 +521,7 @@ class TestStreamingActivity(_AssemblyCase):
         self.assertEqual(started[0].logical_resource, container)
 
     def test_chunks_mark_diagnostic_activity_at_heartbeat_cadence(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         waiter = _TickingWaiter(clock)
         events: list[object] = []
         activity = HostAssemblyActivity(
@@ -498,10 +530,24 @@ class TestStreamingActivity(_AssemblyCase):
         container = "npm-assembler-" + "1" * 16
         with activity.step("npm_execution", container_name=container):
             # Simulated time advances through the ticking waiter while the
-            # monitor is live, so a heartbeat becomes observable.
-            time.sleep(0.02)
+            # monitor is live, so a heartbeat becomes observable.  The scenario
+            # waits for each named publication instead of sleeping an amount
+            # the scheduler may or may not have needed.
+            await_condition(
+                lambda: [e for e in events if isinstance(e, HostHeartbeatEvent)],
+                5.0,
+                name="first heartbeat published",
+            )
             activity.record_diagnostic()
-            time.sleep(0.02)
+            await_condition(
+                lambda: any(
+                    beat.last_activity_kind is HostLastActivityKind.DIAGNOSTIC
+                    for beat in events
+                    if isinstance(beat, HostHeartbeatEvent)
+                ),
+                5.0,
+                name="diagnostic activity marked on a heartbeat",
+            )
         heartbeats = [
             event for event in events if isinstance(event, HostHeartbeatEvent)
         ]

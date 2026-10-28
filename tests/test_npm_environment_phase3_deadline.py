@@ -12,6 +12,7 @@ securely replaced (or fails closed) under the input-identity lock.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import json
 import signal
@@ -21,6 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
@@ -53,6 +55,13 @@ from docker.npm_environment import (  # noqa: E402
 from docker.process import OwnedProcess  # noqa: E402
 from docker.versioning.diagnostic_projection import INCOMPLETE_TOKEN_MARKER  # noqa: E402
 from docker.versioning.npm_diagnostic_stream import make_stream_factory, project_tail  # noqa: E402
+from tests.clock_support import await_condition  # noqa: E402
+from tests.process_policy_timeline import (  # noqa: E402
+    live_policy_workers,
+    policy_scenario,
+    policy_timeline,
+    settle_policy_workers,
+)
 
 _IMAGE = "sha256:" + "a" * 64
 _NODE = "24.18.0"
@@ -105,7 +114,18 @@ def _assembler():
     )
 
 
-def _assert_no_workers(testcase: unittest.TestCase) -> None:
+def _live_worker_names() -> set[str]:
+    """Return every still-live npm/owner worker this file publishes."""
+    return live_policy_workers()
+
+
+def _assert_no_workers(testcase: unittest.TestCase, ceiling: float = 5.0) -> None:
+    # Settlement barrier first: this proves the scenario's own workers leave the
+    # process table, and the ceiling only bounds how long that proof waits.  An
+    # unsettled worker still fails the assertions below, now naming the barrier.
+    await_condition(
+        lambda: not _live_worker_names(), ceiling, name="phase3 deadline workers"
+    )
     live = {t.name for t in threading.enumerate()}
     for name in (
         "npm-stdout-reader",
@@ -128,6 +148,24 @@ def _release_owned_clients(testcase, result, *processes):
     owner = getattr(error, "cleanup", None)
     testcase.assertIsInstance(owner, OwnedProcess)
     testcase.assertTrue(owner.wait_cleanup(2).complete)
+
+
+def _interrupt_after(
+    barriers: tuple[tuple[Callable[[], bool], float, str], ...],
+    failures: list[BaseException],
+) -> None:
+    """Deliver SIGINT to the main thread only once every named barrier holds.
+
+    A barrier that never holds is recorded and the interruption is still
+    delivered, so the scenario fails by name instead of leaving the main thread
+    parked in a fixture pipe forever.
+    """
+    try:
+        for predicate, ceiling, name in barriers:
+            await_condition(predicate, ceiling, name=name)
+    except BaseException as error:  # pragma: no cover - failure path
+        failures.append(error)
+    signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 
 
 class _DeadlinePipe:
@@ -374,6 +412,13 @@ class DeadlineTestCase(unittest.TestCase):
         stream_factory=None,
     ):
         result: dict = {}
+        # The policy timeline outlives the run itself.  A retained owner keeps
+        # its supervisor reading logical timestamps until its own repair cleanup
+        # settles it, so handing ``docker.process`` its real time reference back
+        # at the end of the run would mix two timelines under a live worker.
+        # Registered first, this cleanup therefore runs last.
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
         if proc._never_exit:
             self.addCleanup(_release_owned_clients, self, result, proc)
 
@@ -391,6 +436,19 @@ class DeadlineTestCase(unittest.TestCase):
             except BaseException as exc:  # pragma: no cover - test aid
                 result["error"] = exc
 
+        def settle() -> None:
+            # Nothing on this timeline is restored until its own participants
+            # are gone: the repair cleanup above settles a deliberately
+            # unreapable client first, and this wait proves the settlement.
+            settle_policy_workers(10.0)
+
+        stack.enter_context(
+            policy_timeline(
+                stage_label="npm-deadline-stage",
+                poll_label="npm-total-deadline",
+                settle=settle,
+            )
+        )
         with mock.patch.object(execution_module.subprocess, "Popen", return_value=proc):
             thread = threading.Thread(target=run, name="test-deadline-run")
             thread.start()
@@ -757,14 +815,19 @@ class TestForcedCleanup(DeadlineTestCase):
     )
     def test_interruption_closes_pipes_blocked_after_terminate(self):
         blocked = threading.Event()
+        barriers: list[BaseException] = []
         proc = _DeadlineProc(
             unblock_pipes_on_terminate=False, stdout_blocked_event=blocked
         )
 
         def interrupt() -> None:
-            self.assertTrue(blocked.wait(5.0))
-            time.sleep(0.1)
-            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            # Named entry barrier replaces the blind delay: the client reader is
+            # parked in the blocked pipe, so the interruption lands on a
+            # scenario that is demonstrably inside its collection wait.
+            _interrupt_after(
+                ((blocked.is_set, 5.0, "client reader parked in the blocked read"),),
+                barriers,
+            )
 
         timer = threading.Thread(target=interrupt, daemon=True)
         timer.start()
@@ -781,6 +844,7 @@ class TestForcedCleanup(DeadlineTestCase):
         self.assertTrue(proc.reaped)
         self.assertGreaterEqual(proc.stdout.close_attempts, 1)
         self.assertGreaterEqual(proc.stderr.close_attempts, 1)
+        self.assertEqual([], [str(error) for error in barriers])
         _assert_no_workers(self)
 
     def test_reader_failure_with_unreapable_client_is_bounded(self):
@@ -967,12 +1031,18 @@ class TestDaemonLifecycle(DeadlineTestCase):
 
 
 class TestInterruption(DeadlineTestCase):
+    @policy_scenario(
+        stage_label="npm-interruption-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     @unittest.skipUnless(
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_keyboard_interrupt_reaps_before_propagating(self):
         received = threading.Event()
         blocked = threading.Event()
+        barriers: list[BaseException] = []
         delivered: list = []
 
         def sink(chunk) -> None:
@@ -982,10 +1052,16 @@ class TestInterruption(DeadlineTestCase):
         proc = _DeadlineProc(stdout_data=b"working\n", stdout_blocked_event=blocked)
 
         def interrupt() -> None:
-            self.assertTrue(blocked.wait(5.0))
-            self.assertTrue(received.wait(5.0))
-            time.sleep(0.2)
-            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            # Entry barriers, not a blind delay: the client reader is parked in
+            # its pipe and the accepted chunk has already reached the sink, so
+            # the interruption lands while collection is live.
+            _interrupt_after(
+                (
+                    (blocked.is_set, 5.0, "client reader parked in the blocked read"),
+                    (received.is_set, 5.0, "accepted chunk delivered to the sink"),
+                ),
+                barriers,
+            )
 
         timer = threading.Thread(target=interrupt, daemon=True)
         timer.start()
@@ -1001,6 +1077,7 @@ class TestInterruption(DeadlineTestCase):
         self.assertTrue(proc.reaped)
         # Accepted chunks were delivered before interruption.
         self.assertTrue(delivered)
+        self.assertEqual([], [str(error) for error in barriers])
         _assert_no_workers(self)
 
     def test_interrupt_primary_preserves_poll_failure_as_secondary_note(self):
@@ -1126,6 +1203,11 @@ class TestInterruption(DeadlineTestCase):
         self.assertTrue(proc.reaped)
         _assert_no_workers(self)
 
+    @policy_scenario(
+        stage_label="npm-interruption-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     @unittest.skipUnless(
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
@@ -1139,6 +1221,8 @@ class TestInterruption(DeadlineTestCase):
         ):
             with self.subTest(hook=type(hook_exc).__name__):
                 blocked = threading.Event()
+                stderr_entered = threading.Event()
+                barriers: list[BaseException] = []
                 unblock = threading.Event()
 
                 def stdout_read(n: int, blocked=blocked, unblock=unblock) -> bytes:
@@ -1146,7 +1230,10 @@ class TestInterruption(DeadlineTestCase):
                     unblock.wait(5.0)
                     return b""
 
-                def stderr_read(n: int, unblock=unblock) -> bytes:
+                def stderr_read(
+                    n: int, stderr_entered=stderr_entered, unblock=unblock
+                ) -> bytes:
+                    stderr_entered.set()
                     unblock.wait(5.0)
                     return b""
 
@@ -1159,10 +1246,24 @@ class TestInterruption(DeadlineTestCase):
                     unblock.set()
                     raise hook_exc
 
-                def interrupt(blocked=blocked) -> None:
-                    self.assertTrue(blocked.wait(5.0))
-                    time.sleep(0.1)
-                    signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+                def interrupt(
+                    blocked=blocked,
+                    stderr_entered=stderr_entered,
+                    barriers=barriers,
+                ) -> None:
+                    # Named entry barriers: both readers have entered their
+                    # blocking read, so the interruption lands inside collection.
+                    _interrupt_after(
+                        (
+                            (blocked.is_set, 5.0, "stdout reader entered its read"),
+                            (
+                                stderr_entered.is_set,
+                                5.0,
+                                "stderr reader entered its read",
+                            ),
+                        ),
+                        barriers,
+                    )
 
                 timer = threading.Thread(target=interrupt, daemon=True)
                 timer.start()
@@ -1184,14 +1285,21 @@ class TestInterruption(DeadlineTestCase):
                     f"interruption cleanup failed ({type(hook_exc).__name__})",
                     notes,
                 )
+                self.assertEqual([], [str(error) for error in barriers])
                 _assert_no_workers(self)
 
+    @policy_scenario(
+        stage_label="npm-interruption-stage",
+        poll_label="npm-total-deadline",
+        model_poll=False,
+    )
     @unittest.skipUnless(
         hasattr(signal, "pthread_kill"), "requires signal.pthread_kill"
     )
     def test_assemble_interrupt_removes_container_and_staging(self):
         cache_root = self._cache_root()
         blocked = threading.Event()
+        barriers: list[BaseException] = []
         proc = _DeadlineProc(stdout_data=b"working\n", stdout_blocked_event=blocked)
         rm_calls: list[tuple[str, ...]] = []
 
@@ -1207,9 +1315,11 @@ class TestInterruption(DeadlineTestCase):
             raise AssertionError(argv)
 
         def interrupt() -> None:
-            self.assertTrue(blocked.wait(5.0))
-            time.sleep(0.2)
-            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            # Named entry barrier replaces the blind delay before delivery.
+            _interrupt_after(
+                ((blocked.is_set, 5.0, "client reader parked in the blocked read"),),
+                barriers,
+            )
 
         timer = threading.Thread(target=interrupt, daemon=True)
         timer.start()
@@ -1237,6 +1347,7 @@ class TestInterruption(DeadlineTestCase):
         )
         namespace = self._namespace(cache_root)
         self.assertEqual([p for p in namespace.staging.iterdir() if p.is_dir()], [])
+        self.assertEqual([], [str(error) for error in barriers])
         _assert_no_workers(self)
 
     @unittest.skipUnless(

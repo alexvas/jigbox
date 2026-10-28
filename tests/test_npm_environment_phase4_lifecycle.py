@@ -25,7 +25,14 @@ from docker.process import (
     StopStage,
     StreamOutcome,
 )
-from tests.clock_support import ManualClock, module_clock, owner_waits
+from tests.clock_support import (
+    ManualClock,
+    module_clock,
+    owner_waits,
+    settlement_guard,
+    stage_pause,
+)
+from tests.process_policy_timeline import settle_policy_workers
 from tests.test_process_lifecycle import workers
 
 
@@ -102,8 +109,146 @@ def _observed_children():
         yield children
 
 
+class _PolicyTimeline:
+    """Handles for one owner scenario running on the shared logical timeline."""
+
+    def __init__(self, clock: ManualClock, pause: object, attached: list) -> None:
+        self.clock = clock
+        self.pause = pause
+        self.attached = attached
+
+    @property
+    def charged_polls(self) -> list[float]:
+        """Every supervisor poll interval charged on this timeline."""
+        return [
+            interval
+            for attachments in self.attached
+            for wait in attachments.modelled_waits
+            for interval in wait.charged
+        ]
+
+    @property
+    def charged_stages(self) -> list[float]:
+        """Every cleanup-stage interval the policy charged on this timeline."""
+        return list(self.pause.charged)
+
+
 class TestDeadlineSupervisor(unittest.TestCase):
+    @contextlib.contextmanager
+    def _policy_timeline(
+        self,
+        *,
+        stage_label: str,
+        poll_label: str | None = None,
+        settle=settle_policy_workers,
+    ):
+        """Run one owner scenario on the shared logical policy timeline.
+
+        The supervisor's bounded poll is attached only after
+        ``_start_supervisor`` has established ``_launched_at`` and
+        ``_supervising``: the continuation's readiness polls before supervision
+        are real synchronization, not policy expenditure.  Leave *poll_label*
+        unset when the scenario's end of supervision is not a total deadline, so
+        no interval the scenario never asked for is charged.
+        """
+        clock = ManualClock()
+        start_supervisor = OwnedProcess._start_supervisor
+        attached: list = []
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(module_clock(process, clock))
+            guard = stack.enter_context(settlement_guard(clock, settle=settle))
+            pause = guard.enter_context(stage_pause(process, clock, label=stage_label))
+
+            def supervise(owner):
+                start_supervisor(owner)
+                if poll_label is not None:
+                    attached.append(
+                        guard.enter_context(
+                            owner_waits(
+                                owner,
+                                clock,
+                                modelled=("_request", poll_label),
+                                settle=settle,
+                            )
+                        )
+                    )
+
+            guard.enter_context(
+                mock.patch.object(OwnedProcess, "_start_supervisor", supervise)
+            )
+            timeline = _PolicyTimeline(clock=clock, pause=pause, attached=attached)
+            timeline.attachment = guard
+            yield timeline
+
     """The five historical supervisor cases now bind unified coordination."""
+
+    def test_timeline_failure_retains_adapters_until_settlement(self):
+        for poll_label in (None, "held-poll"):
+            for error_type in (AssertionError, KeyboardInterrupt):
+                with self.subTest(poll_label=poll_label, error_type=error_type):
+                    originals = process.time, process._policy_pause
+                    release = threading.Event()
+                    entered = threading.Event()
+                    observations = []
+                    timeline = None
+                    owner = mock.Mock()
+                    owner._request = threading.Event()
+                    original_wait = owner._request.wait
+
+                    def work(
+                        entered=entered,
+                        release=release,
+                        observations=observations,
+                        originals=originals,
+                    ):
+                        entered.set()
+                        release.wait()
+                        observations.append(process.time is not originals[0])
+                        observations.append(process._policy_pause is not originals[1])
+                        process._policy_pause(0.125)
+
+                    worker = threading.Thread(target=work)
+
+                    def settle(worker=worker):
+                        if worker.is_alive():
+                            raise RuntimeError("participant still live")
+
+                    primary = error_type("scenario failure")
+                    try:
+                        with mock.patch.object(OwnedProcess, "_start_supervisor"):
+                            with self.assertRaises(error_type) as caught:
+                                with self._policy_timeline(
+                                    stage_label="held-stage",
+                                    poll_label=poll_label,
+                                    settle=settle,
+                                ) as timeline:
+                                    OwnedProcess._start_supervisor(owner)
+                                    worker.start()
+                                    self.assertTrue(entered.wait(5))
+                                    raise primary
+                            self.assertIs(caught.exception, primary)
+                            self.assertTrue(worker.is_alive())
+                            self.assertIsNot(process.time, originals[0])
+                            self.assertIs(process._policy_pause, timeline.pause)
+                            if poll_label:
+                                self.assertNotEqual(owner._request.wait, original_wait)
+                            release.set()
+                            worker.join(5)
+                            self.assertFalse(worker.is_alive())
+                            self.assertEqual(observations, [True, True])
+                            self.assertEqual(timeline.charged_stages, [0.125])
+                            timeline.attachment.settle_and_restore()
+                            timeline.attachment.settle_and_restore()
+                            self.assertEqual(owner._request.wait, original_wait)
+                            self.assertEqual(
+                                (process.time, process._policy_pause), originals
+                            )
+                    finally:
+                        release.set()
+                        if worker.ident is not None:
+                            worker.join(5)
+                        if timeline is not None:
+                            timeline.attachment.settle_and_restore()
 
     def test_deadline_claims_cleanup_and_publishes_outcome(self):
         proc = _RunningProcess()
@@ -117,13 +262,16 @@ class TestDeadlineSupervisor(unittest.TestCase):
             raise cleanup_error
 
         proc.stdout.close = fail_close
-        owner = OwnedProcess.launch(
-            ["client"],
-            factory=lambda *a, **k: proc,
-            deadline_seconds=0.01,
-            grace_seconds=0.05,
-        )
-        result = owner.capture()
+        with self._policy_timeline(
+            stage_label="phase4-total-deadline", poll_label="phase4-supervisor-poll"
+        ) as timeline:
+            owner = OwnedProcess.launch(
+                ["client"],
+                factory=lambda *a, **k: proc,
+                deadline_seconds=0.01,
+                grace_seconds=0.05,
+            )
+            result = owner.capture()
         self.assertTrue(called.is_set() and result.timed_out)
         self.assertTrue(result.lifecycle.complete)
         self.assertIs(result.lifecycle.failures[0].error, cleanup_error)
@@ -131,6 +279,13 @@ class TestDeadlineSupervisor(unittest.TestCase):
         self.assertEqual(proc.stdout.close_calls, 1)
         self.assertEqual(proc.stderr.close_calls, 1)
         self.assertFalse(workers())
+        # Explicit progression: the total deadline was decided on charged policy
+        # time at the production poll interval, not on how fast this worker
+        # happened to be scheduled.
+        polls = timeline.charged_polls
+        self.assertTrue(polls, "the supervisor charged no policy poll interval")
+        self.assertTrue(all(interval == 0.01 for interval in polls), polls)
+        self.assertGreaterEqual(timeline.clock.monotonic(), 0.01)
 
     def test_interruption_preserves_poll_failure_before_cleanup_publication(self):
         proc = _RunningProcess()
@@ -247,6 +402,11 @@ class TestDeadlineSupervisor(unittest.TestCase):
         self.assertFalse(workers())
 
     def test_cancellation_atomically_takes_cleanup_ownership(self):
+        # No policy-budget wait sits on this path: the cancellation claims
+        # cleanup and every stage settles on its first observation, so there is
+        # neither a deadline expiry nor a pending-stage loop to charge.  Keeping
+        # the real time reference here is deliberate - a logical clock would
+        # patch module time under a live owner without proving anything.
         proc = _RunningProcess()
         owner = OwnedProcess.launch(
             ["client"],
@@ -284,14 +444,17 @@ class TestDeadlineSupervisor(unittest.TestCase):
 
         proc = _RunningProcess()
         policy = StopPolicy((StopStage(0.01, Action()),), 0.02)
-        owner = OwnedProcess.launch(
-            ["client"],
-            factory=lambda *a, **k: proc,
-            deadline_seconds=0.01,
-            grace_seconds=0.05,
-            stop_policy=policy,
-        )
-        result = owner.capture()
+        with self._policy_timeline(
+            stage_label="phase4-cleanup-stage", poll_label="phase4-supervisor-poll"
+        ) as timeline:
+            owner = OwnedProcess.launch(
+                ["client"],
+                factory=lambda *a, **k: proc,
+                deadline_seconds=0.01,
+                grace_seconds=0.05,
+                stop_policy=policy,
+            )
+            result = owner.capture()
         self.assertTrue(result.timed_out and result.lifecycle.complete)
         self.assertIs(result.lifecycle.failures[0].error, cleanup_error)
         self.assertIs(result.lifecycle.failures[0].kind, FailureKind.UNEXPECTED)
@@ -300,6 +463,13 @@ class TestDeadlineSupervisor(unittest.TestCase):
         self.assertEqual(proc.stdout.close_calls, 1)
         self.assertEqual(proc.stderr.close_calls, 1)
         self.assertFalse(workers())
+        # Explicit progression: both the deadline that claimed cleanup and the
+        # stop-policy stage that crashed are policy expenditures on one shared
+        # timeline, so their ordering cannot depend on scheduler interleaving.
+        polls = timeline.charged_polls
+        self.assertTrue(polls, "the supervisor charged no policy poll interval")
+        self.assertTrue(all(interval == 0.01 for interval in polls), polls)
+        self.assertGreaterEqual(timeline.clock.monotonic(), 0.01)
 
 
 class TestLifecyclePrimitives(unittest.TestCase):

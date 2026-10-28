@@ -52,27 +52,16 @@ from docker.versioning.host_progress import (
     HostStepEvent,
     HostStepState,
 )
+from tests.clock_support import CallableClock
 
 
-class _FakeClock:
-    """Injectable monotonic clock advanced only by the test."""
+class _ToggleFailingClock(CallableClock):
+    """Specialized retained fault clock: reads raise once toggled.
 
-    def __init__(self, now: float = 0.0) -> None:
-        self.now = float(now)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-    def advance_to(self, when: float) -> None:
-        if when > self.now:
-            self.now = when
-
-
-class _ToggleFailingClock(_FakeClock):
-    """Fake clock that can fail after monitor construction."""
+    It keeps the shared core for the non-failing reads but its deliberate
+    failure is the fault boundary under test, so it is not equivalent to the
+    validated read-pure core and stays scenario-local.
+    """
 
     def __init__(self, now: float = 0.0) -> None:
         super().__init__(now)
@@ -92,7 +81,7 @@ class _ManualWaiter:
     advance simulated time deterministically without real sleeps.
     """
 
-    def __init__(self, clock: _FakeClock) -> None:
+    def __init__(self, clock: CallableClock) -> None:
         self._clock = clock
         self._condition = threading.Condition()
         self.timeouts: list[float] = []
@@ -139,7 +128,7 @@ class _RecordingSink:
         self,
         *,
         raises: bool = False,
-        clock: _FakeClock | None = None,
+        clock: CallableClock | None = None,
         latency: float = 0.0,
     ) -> None:
         self._condition = threading.Condition()
@@ -168,7 +157,7 @@ class _RecordingSink:
             ):
                 # Simulate presentation latency: accepting a heartbeat consumes
                 # simulated time, which must not move the heartbeat schedule.
-                self._clock.advance(self._latency)
+                self._clock.advance(self._latency, label="sink-latency")
             self._condition.notify_all()
         if self._raises:
             raise RuntimeError("presentation failed")
@@ -220,7 +209,7 @@ class _TickingWaiter:
     monitor-owned stop signal rather than on the injected waiter.
     """
 
-    def __init__(self, clock: _FakeClock) -> None:
+    def __init__(self, clock: CallableClock) -> None:
         self._clock = clock
         self.stop_requests = 0
 
@@ -277,25 +266,6 @@ class _FirstShutdownReadThenRaises:
         raise RuntimeError("shutdown clock failed")
 
 
-class _FakeShutdownClock:
-    """Deterministic stand-in for the real monotonic shutdown clock.
-
-    Deliberately separate from :class:`_FakeClock`: the heartbeat schedule may be
-    frozen or advanced by a test, while the shutdown bound must stay real. The
-    clock only moves when a shutdown step consumes the time it was granted, so
-    the tests can measure the total budget the sequence used.
-    """
-
-    def __init__(self, now: float = 0.0) -> None:
-        self.now = float(now)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += float(seconds)
-
-
 class _DeferredCompletionSignal:
     """Producer completion that is only reported once it is awaited.
 
@@ -305,7 +275,7 @@ class _DeferredCompletionSignal:
     """
 
     def __init__(
-        self, shutdown: _FakeShutdownClock, grants: list[tuple[str, float | None]]
+        self, shutdown: CallableClock, grants: list[tuple[str, float | None]]
     ) -> None:
         self._shutdown = shutdown
         self._grants = grants
@@ -319,7 +289,7 @@ class _DeferredCompletionSignal:
 
     def wait(self, timeout: float | None = None) -> bool:
         self._grants.append(("completion", timeout))
-        self._shutdown.advance(timeout or 0.0)
+        self._shutdown.advance(timeout or 0.0, label="shutdown-step")
         self._awaited = True
         return True
 
@@ -351,7 +321,7 @@ class _Harness:
     """Deterministic monitor harness; always shuts the producer thread down."""
 
     def __init__(self, *, clock_now: float = 0.0, **overrides: object) -> None:
-        self.clock = _FakeClock(clock_now)
+        self.clock = CallableClock(clock_now)
         self.waiter = _ManualWaiter(self.clock)
         latency = overrides.pop("latency", 0.0)
         self.sink = _RecordingSink(
@@ -384,7 +354,7 @@ class _Harness:
         index = len(self.sink.heartbeats())
         deadline = self.waiter.wait_for_deadline(self._driven + 1)
         self._driven += 1
-        self.clock.advance_to(deadline)
+        self.clock.advance_to(deadline, label="scheduled-deadline")
         self.waiter.release()
         return self.sink.wait_for_heartbeats(index + 1)[index]
 
@@ -491,6 +461,13 @@ class TestHeartbeatCadence(_MonitorTestCase):
             HEARTBEAT_INTERVAL_SECONDS,
             harness.scheduled[1] - harness.scheduled[0],
         )
+        # Two driven heartbeats are the only expenditures on this timeline: the
+        # activity observations above read the clock but never charge it.
+        self.assertEqual(
+            ["scheduled-deadline", "scheduled-deadline"],
+            [entry.label for entry in harness.clock.journal()],
+        )
+        self.assertAlmostEqual(4.0, harness.clock.elapsed())
 
     def test_cadence_survives_a_saturated_observation_stream(self):
         harness = self.make()
@@ -514,6 +491,12 @@ class TestHeartbeatCadence(_MonitorTestCase):
             harness.scheduled, harness.scheduled[1:], strict=False
         ):
             self.assertAlmostEqual(HEARTBEAT_INTERVAL_SECONDS, current - previous)
+        # The simulated sink latency is charged exactly once per accepted
+        # heartbeat on the shared timeline; it never re-times the schedule.
+        self.assertEqual(
+            [0.4] * len(beats),
+            [e.seconds for e in harness.clock.journal() if e.label == "sink-latency"],
+        )
 
     def test_next_deadline_advances_from_the_previous_scheduled_deadline(self):
         for observed in (0.0, 2.5, 3.0):
@@ -821,7 +804,7 @@ class TestBoundedJoin(_MonitorTestCase):
         self.assertGreater(HEARTBEAT_JOIN_TIMEOUT_SECONDS, HEARTBEAT_INTERVAL_SECONDS)
 
     def test_finish_stops_a_producer_whose_waiter_ignores_set(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         waiter = _TickingWaiter(clock)
         harness = self.make(clock=clock, waiter=waiter)
         harness.sink.wait_for_heartbeats(1)
@@ -832,7 +815,7 @@ class TestBoundedJoin(_MonitorTestCase):
         self.assert_terminal_is_last(harness)
 
     def test_set_failure_is_secondary_to_the_wrapped_result(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         waiter = _SetRaisingWaiter(clock)
         harness = self.make(clock=clock, waiter=waiter)
         harness.sink.wait_for_heartbeats(1)
@@ -843,7 +826,7 @@ class TestBoundedJoin(_MonitorTestCase):
         self.assert_terminal_is_last(harness)
 
     def test_join_failure_still_delivers_the_terminal_event(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         harness = self.make(clock=clock, waiter=_TickingWaiter(clock))
         harness.sink.wait_for_heartbeats(1)
 
@@ -859,8 +842,12 @@ class TestBoundedJoin(_MonitorTestCase):
         self.assert_single_terminal_after_shutdown(harness, HostStepState.FAILED)
 
     def test_budget_exhaustion_prevents_terminal_delivery(self):
-        clock = _FakeClock()
-        shutdown = _FakeShutdownClock()
+        # Two independent shared-core timelines through the monitor's own
+        # injected seams: the heartbeat schedule and the shutdown bound are
+        # different domains, and the shutdown budget counts only what each
+        # shutdown step actually consumed.
+        clock = CallableClock()
+        shutdown = CallableClock()
         harness = self.make(
             clock=clock,
             waiter=_TickingWaiter(clock),
@@ -874,7 +861,7 @@ class TestBoundedJoin(_MonitorTestCase):
             grants.append(("join", timeout))
             # The primary confirmation consumes part of the one budget and then
             # reports that production is not confirmed stopped.
-            shutdown.advance(min(timeout or 0.0, 3.0))
+            shutdown.advance(min(timeout or 0.0, 3.0), label="shutdown-step")
             return False
 
         with patch.object(_ScheduledDeadlineProbe, "join", slow_join):
@@ -896,8 +883,9 @@ class TestBoundedJoin(_MonitorTestCase):
         self.assertEqual(1, len(harness.sink.terminal_events()))
 
     def test_confirmation_failure_prevents_terminal_delivery(self):
-        clock = _FakeClock()
-        shutdown = _FakeShutdownClock()
+        # Same two independent injected-seam timelines as the sibling case.
+        clock = CallableClock()
+        shutdown = CallableClock()
         harness = self.make(
             clock=clock,
             waiter=_TickingWaiter(clock),
@@ -939,7 +927,7 @@ class TestBoundedJoin(_MonitorTestCase):
         self.assertEqual(1, len(harness.sink.terminal_events()))
 
     def test_concurrent_retries_deliver_the_first_requested_terminal_once(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         harness = self.make(clock=clock, waiter=_TickingWaiter(clock))
         harness.sink.wait_for_heartbeats(1)
 
@@ -990,7 +978,7 @@ class TestClockFailureIsolation(_MonitorTestCase):
         self.assert_single_terminal_after_shutdown(harness, HostStepState.SUCCEEDED)
 
     def test_shutdown_clock_failure_after_deadline_uses_real_budget(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         shutdown = _FirstShutdownReadThenRaises()
         harness = self.make(
             clock=clock,
@@ -1016,7 +1004,7 @@ class TestClockFailureIsolation(_MonitorTestCase):
         self.assert_single_terminal_after_shutdown(harness, HostStepState.SUCCEEDED)
 
     def test_shutdown_clock_failures_are_contained_at_deadline_and_remaining(self):
-        clock = _FakeClock()
+        clock = CallableClock()
         shutdown = _ToggleFailingClock()
         harness = self.make(
             clock=clock,

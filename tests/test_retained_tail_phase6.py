@@ -90,6 +90,7 @@ from docker.versioning.npm_diagnostic_stream import (  # noqa: E402
     make_stream_factory,
     project_tail,
 )
+from tests.clock_support import await_condition  # noqa: E402
 from tests.test_npm_environment_acceptance import (  # noqa: E402
     PopulatingExecutor,
     _assembler,
@@ -160,10 +161,12 @@ class _ServeOnceThenBlock:
         data: bytes,
         released: threading.Event,
         served: threading.Event | None = None,
+        parked: threading.Event | None = None,
     ):
         self._data = data
         self._released = released
         self._served_event = served
+        self._parked_event = parked
         self._served = False
 
     def __call__(self, _max_bytes: int) -> bytes:
@@ -172,6 +175,9 @@ class _ServeOnceThenBlock:
             if self._served_event is not None:
                 self._served_event.set()
             return self._data
+        if self._parked_event is not None:
+            # Entry barrier: this reader is now inside its blocking read.
+            self._parked_event.set()
         self._released.wait(5.0)
         return b""
 
@@ -228,9 +234,13 @@ def _interruption_error(mode, *, parts=(RESEARCH_BYTES,)):
     """
     released = threading.Event()
     served = threading.Event()
-    stdout = _ServeOnceThenBlock(b"".join(parts), released, served)
+    stdout_parked = threading.Event()
+    stderr_parked = threading.Event()
+    barrier_errors: list[BaseException] = []
+    stdout = _ServeOnceThenBlock(b"".join(parts), released, served, stdout_parked)
 
-    def stderr_read(_max_bytes: int) -> bytes:
+    def stderr_read(_max_bytes: int, stderr_parked=stderr_parked) -> bytes:
+        stderr_parked.set()
         released.wait(5.0)
         return b""
 
@@ -238,13 +248,29 @@ def _interruption_error(mode, *, parts=(RESEARCH_BYTES,)):
         released.set()
 
     def interrupt() -> None:
-        if not served.wait(5.0):
-            return
-        time.sleep(0.05)
+        # Named entry barriers replace the blind delay: both readers have
+        # published that they are parked inside their blocking read, so the
+        # interruption unwinds a collector that is demonstrably live.  A failed
+        # barrier is kept and raised below instead of leaving the caller with an
+        # unrelated missing-interruption failure.
+        try:
+            await_condition(
+                stdout_parked.is_set,
+                5.0,
+                name="stdout reader parked in the blocked read",
+            )
+            await_condition(
+                stderr_parked.is_set,
+                5.0,
+                name="stderr reader parked in the blocked read",
+            )
+        except BaseException as error:  # pragma: no cover - failure path
+            barrier_errors.append(error)
         signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 
     timer = threading.Thread(target=interrupt, daemon=True)
     timer.start()
+    interruption: KeyboardInterrupt | None = None
     try:
         try:
             collect_streams(
@@ -255,8 +281,12 @@ def _interruption_error(mode, *, parts=(RESEARCH_BYTES,)):
                 **_stream_kwargs(mode),
             )
         except KeyboardInterrupt as exc:
-            return exc
-        raise AssertionError("expected KeyboardInterrupt")
+            interruption = exc
+        if barrier_errors:
+            raise barrier_errors[0]
+        if interruption is None:
+            raise AssertionError("expected KeyboardInterrupt")
+        return interruption
     finally:
         timer.join(5.0)
 

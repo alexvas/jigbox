@@ -96,4 +96,6 @@ Add focused helper tests for read purity, validation, concurrent advances, event
 
 The complete migration scope, inventory classifications, original matrix budgets, phase-local documentation obligations and final acceptance procedure are specified there and are not duplicated here.
 
+Verification records identify the checked revision, presence of local changes, exact commands and results. Content and index fingerprints are optional. Staging and verification-document edits do not invalidate checks. Changes to checked code, tests or configuration affecting checks require fresh verification; applicability is judged by those changes rather than index state or fingerprint equality.
+
 Rollback is test-only: revert a migration batch together with its helper usage while preserving unrelated work. The constraints in tasks.md continue to apply during rollback.

@@ -55,6 +55,7 @@ from docker.versioning.artifact_cache import (
     derive_cache_path_from_integrity,
     materialize_selected_artifacts,
 )
+from tests.clock_support import WatchdogTimeout, await_condition
 
 # ═══════════════════════════════════════════════════════════════════════
 # in-memory fake boundaries
@@ -1261,7 +1262,7 @@ class TestConcurrencyCoordination(_MaterializationTestCase):
         lock_factory = _SharedLockFactory(shared_lock)
 
         # Transport for Thread-A: blocks during download.
-        transport_a = _BlockingTransport(data, block_evt)
+        transport_a = _BlockingTransport(data, block_evt, extra_calls=[1])
 
         # Transport for Thread-B: normal (should not be called).
         transport_b = _FakeTransport({url: data})
@@ -1286,24 +1287,23 @@ class TestConcurrencyCoordination(_MaterializationTestCase):
                 errors.append(exc)
 
         t_a = threading.Thread(target=thread_a, name="thread-a")
-        t_a.start()
-
-        # Give Thread-A time to enter the critical section and block.
-        import time
-
-        time.sleep(0.1)
-
-        # Thread-B tries to materialize.  Lock acquire fails (Thread-A
-        # holds it).  Thread-B should spin-wait for the blob.
-        # But since our implementation doesn't spin-wait, Thread-B
-        # raises ArtifactMaterializationError because it can't get
-        # the lock.  This is a design limitation: the current
-        # implementation requires the second caller to wait/retry.
-        #
-        # For now, unblock Thread-A and let it finish; then Thread-B
-        # gets a fast-path cache hit.
-        block_evt.set()
-        t_a.join(timeout=5)
+        try:
+            t_a.start()
+            # Acquisition is observed while the transport keeps Thread-A held.
+            await_condition(
+                lambda: bool(shared_lock.acquired),
+                5.0,
+                name="Thread-A entered the identity critical section",
+            )
+            self.assertTrue(t_a.is_alive())
+            self.assertTrue(identity_lock.locked())
+            # This implementation requires the second caller to wait/retry.
+            # Let Thread-A publish before Thread-B takes the cache fast path.
+        finally:
+            block_evt.set()
+            if t_a.ident is not None:
+                t_a.join(timeout=5)
+            self.assertFalse(t_a.is_alive(), "Thread-A did not settle")
 
         self.assertFalse(t_a.is_alive(), "Thread-A should have finished")
         self.assertEqual(len(errors), 0, f"Thread-A errors: {errors}")
@@ -1321,6 +1321,29 @@ class TestConcurrencyCoordination(_MaterializationTestCase):
             r_b[integrity].host_path,
             result_a_holder[0][integrity].host_path,
         )
+
+    def test_readiness_failure_settles_download_thread(self):
+        for error_type in (AssertionError, WatchdogTimeout, KeyboardInterrupt):
+            with self.subTest(error_type=error_type):
+                primary = error_type("injected readiness failure")
+                threads = []
+                real_thread = threading.Thread
+
+                def new_thread(*args, _factory=real_thread, _threads=threads, **kwargs):
+                    thread = _factory(*args, **kwargs)
+                    _threads.append(thread)
+                    return thread
+
+                with (
+                    mock.patch.object(threading, "Thread", side_effect=new_thread),
+                    mock.patch(__name__ + ".await_condition", side_effect=primary),
+                    self.assertRaises(error_type) as caught,
+                ):
+                    self.test_concurrent_threads_one_download_one_publish()
+                self.assertIs(caught.exception, primary)
+                self.assertEqual(len(threads), 1)
+                self.assertIsNotNone(threads[0].ident)
+                self.assertFalse(threads[0].is_alive())
 
     def test_contender_rechecks_after_obtaining_lock(self) -> None:
         """GREEN — a second contender rechecks the cache after

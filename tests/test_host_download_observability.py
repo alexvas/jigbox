@@ -20,7 +20,6 @@ import hashlib
 import os
 import tempfile
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.request
@@ -76,6 +75,7 @@ from docker.versioning.pi_release import (
     acquire_install_assets,
     derive_pi_release_urls,
 )
+from tests.clock_support import CallableClock, WatchdogTimeout, await_condition
 from tests.pi_fixtures import (
     FakePiReleaseTransport,
     assembled_pi_tree,
@@ -144,21 +144,10 @@ def _artifact_steps(records):
     ]
 
 
-class _FakeClock:
-    def __init__(self, now: float = 0.0) -> None:
-        self.now = float(now)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 class _ManualWaiter:
     """``threading.Event``-compatible waiter driven by a fake clock."""
 
-    def __init__(self, clock: _FakeClock) -> None:
+    def __init__(self, clock: CallableClock) -> None:
         self._clock = clock
         self._condition = threading.Condition()
         self._stopped = False
@@ -181,15 +170,6 @@ class _ManualWaiter:
     def release(self) -> None:
         with self._condition:
             self._condition.notify_all()
-
-
-def _wait_until(predicate, timeout: float = 5.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.005)
-    return predicate()
 
 
 class _ProjectFixture(unittest.TestCase):
@@ -352,7 +332,7 @@ class TestReviewedBuildArtifactActivity(_ProjectFixture):
 
 class TestTransportProgressFacts(_ProjectFixture):
     def test_every_chunk_updates_cumulative_bytes_for_the_next_heartbeat(self):
-        clock = _FakeClock(100.0)
+        clock = CallableClock(100.0)
         waiter = _ManualWaiter(clock)
         records: list[object] = []
         monitor = HostActivityMonitor(
@@ -368,11 +348,17 @@ class TestTransportProgressFacts(_ProjectFixture):
         monitor.record_transport_progress(2500)
         self.assertEqual(2500, monitor.received_bytes)
 
-        clock.advance(FIRST_HEARTBEAT_SECONDS)
+        clock.advance(FIRST_HEARTBEAT_SECONDS, label="heartbeat-schedule")
         waiter.release()
-        self.assertTrue(
-            _wait_until(lambda: _of(records, HostHeartbeatEvent)),
-            "the first heartbeat must publish at three seconds",
+        await_condition(
+            lambda: bool(_of(records, HostHeartbeatEvent)),
+            5.0,
+            name="first heartbeat published at three seconds",
+        )
+        # The only charged interval on this timeline is the boundary above; the
+        # two progress observations and the readiness polling read it freely.
+        self.assertEqual(
+            [FIRST_HEARTBEAT_SECONDS], [e.seconds for e in clock.journal()]
         )
 
         progress = _of(records, HostTransportProgressEvent)
@@ -402,7 +388,7 @@ class TestTransportProgressFacts(_ProjectFixture):
         )
 
     def test_transport_activity_does_not_change_the_heartbeat_cadence(self):
-        clock = _FakeClock(0.0)
+        clock = CallableClock(0.0)
         waiter = _ManualWaiter(clock)
         records: list[object] = []
         monitor = HostActivityMonitor(
@@ -416,16 +402,15 @@ class TestTransportProgressFacts(_ProjectFixture):
         )
         for second in (3.0, 4.0, 5.0):
             target = int(second)
-            clock.advance(second - clock.now)
+            clock.advance_to(second, label="heartbeat-schedule")
             waiter.release()
-            self.assertTrue(
-                _wait_until(
-                    lambda target=target: any(
-                        beat.elapsed_seconds == target
-                        for beat in _of(records, HostHeartbeatEvent)
-                    )
+            await_condition(
+                lambda target=target: any(
+                    beat.elapsed_seconds == target
+                    for beat in _of(records, HostHeartbeatEvent)
                 ),
-                f"heartbeat at {target} seconds must publish",
+                5.0,
+                name=f"heartbeat at {target} seconds published",
             )
             monitor.record_transport_progress(target * 512)
         beats = _of(records, HostHeartbeatEvent)
@@ -486,7 +471,7 @@ class TestWriteBoundaryProgress(_ProjectFixture):
         chunk = b"z" * 4096
         artifact = _selected("uv", chunk)
         transport = _KeyedTransport({"uv": chunk})
-        clock = _FakeClock(10.0)
+        clock = CallableClock(10.0)
         waiter = _ManualWaiter(clock)
         records: list[object] = []
         monitor = HostActivityMonitor(
@@ -521,36 +506,99 @@ class TestWriteBoundaryProgress(_ProjectFixture):
         ):
             worker = threading.Thread(target=run, daemon=True)
             worker.start()
-            self.assertTrue(
-                _wait_until(lambda: monitor.received_bytes == len(chunk)),
-                "the yielded chunk must be counted before the write completes",
-            )
-            self.assertTrue(worker.is_alive(), "the write is still blocked")
-            clock.advance(FIRST_HEARTBEAT_SECONDS)
-            waiter.release()
-            self.assertTrue(
-                _wait_until(lambda: _of(records, HostHeartbeatEvent)),
-                "a heartbeat must publish while the write is blocked",
-            )
-            heartbeat = _of(records, HostHeartbeatEvent)[0]
-            self.assertIs(
-                HostLastActivityKind.TRANSPORT_PROGRESS,
-                heartbeat.last_activity_kind,
-            )
-            progress = _of(records, HostTransportProgressEvent)
-            self.assertEqual(
-                [("uv", len(chunk))],
-                [(event.logical_resource, event.received_bytes) for event in progress],
-            )
-            self.assertLess(
-                records.index(progress[0]),
-                records.index(heartbeat),
-                "progress must precede the heartbeat that exposes it",
-            )
-            gate.set()
-            worker.join(timeout=5.0)
-            self.assertFalse(worker.is_alive())
+            try:
+                await_condition(
+                    lambda: monitor.received_bytes == len(chunk),
+                    5.0,
+                    name="yielded chunk counted before blocked write completes",
+                )
+                self.assertTrue(worker.is_alive(), "the write is still blocked")
+                clock.advance(FIRST_HEARTBEAT_SECONDS, label="heartbeat-schedule")
+                waiter.release()
+                await_condition(
+                    lambda: bool(_of(records, HostHeartbeatEvent)),
+                    5.0,
+                    name="heartbeat published while write is blocked",
+                )
+                heartbeat = _of(records, HostHeartbeatEvent)[0]
+                self.assertIs(
+                    HostLastActivityKind.TRANSPORT_PROGRESS,
+                    heartbeat.last_activity_kind,
+                )
+                progress = _of(records, HostTransportProgressEvent)
+                self.assertEqual(
+                    [("uv", len(chunk))],
+                    [
+                        (event.logical_resource, event.received_bytes)
+                        for event in progress
+                    ],
+                )
+                self.assertLess(
+                    records.index(progress[0]),
+                    records.index(heartbeat),
+                    "progress must precede the heartbeat that exposes it",
+                )
+            finally:
+                # Settlement must precede fdopen-patch restoration, even when
+                # readiness expires or a behavior assertion interrupts the body.
+                gate.set()
+                worker.join(timeout=5.0)
+                self.assertFalse(worker.is_alive())
         self.assertEqual([], errors)
+
+    def test_blocked_write_failure_path_settles_worker_before_patch_exit(self):
+        original_write = _GatedWriter.write
+        original_fdopen = os.fdopen
+        for failure in (
+            WatchdogTimeout("injected readiness expiry"),
+            AssertionError("injected behavior assertion"),
+            KeyboardInterrupt("injected interruption"),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                entered = threading.Event()
+                workers = []
+                completed = []
+
+                def write(
+                    writer,
+                    data,
+                    *,
+                    workers=workers,
+                    entered=entered,
+                    completed=completed,
+                ):
+                    workers.append(threading.current_thread())
+                    entered.set()
+                    result = original_write(writer, data)
+                    # The fdopen patch must still be installed on release.
+                    completed.append(os.fdopen is not original_fdopen)
+                    return result
+
+                def fail_readiness(*args, entered=entered, failure=failure, **kwargs):
+                    self.assertTrue(entered.wait(5), "writer never reached its gate")
+                    raise failure
+
+                # Each injection needs a cold cache so it reaches write, not
+                # the previous iteration's already-published artifact.
+                case = TestWriteBoundaryProgress()
+                case.setUp()
+                try:
+                    with (
+                        patch.object(_GatedWriter, "write", write),
+                        patch(
+                            __name__ + ".await_condition", side_effect=fail_readiness
+                        ),
+                        self.assertRaises(type(failure)) as caught,
+                    ):
+                        case.test_blocked_write_still_exposes_received_bytes_to_the_next_heartbeat()
+                finally:
+                    case.doCleanups()
+                self.assertIs(caught.exception, failure)
+                self.assertTrue(workers)
+                self.assertTrue(all(not worker.is_alive() for worker in workers))
+                self.assertTrue(completed)
+                self.assertTrue(all(completed))
+                self.assertIs(os.fdopen, original_fdopen)
 
     def test_write_failure_keeps_final_progress_and_publishes_no_artifact(self):
         chunk = b"y" * 2048

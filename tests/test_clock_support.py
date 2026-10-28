@@ -24,12 +24,14 @@ import pytest
 
 from tests.clock_support import (
     Advancement,
+    CallableClock,
     ClockDomainError,
     ManualClock,
     SettlementIncomplete,
     UnsupportedTimeout,
     WatchdogTimeout,
     attached_waits,
+    await_condition,
     await_event,
     join_budget,
     model_event_wait,
@@ -2002,3 +2004,119 @@ def test_every_installed_adapter_is_restored_on_every_exit_path(
     assert "wait" not in vars(owner._request)
     assert "wait" not in vars(owner._other)
     assert clock.journal() == () and clock.elapsed() == 0.0
+
+
+def test_callable_clock_reads_are_pure_and_only_advance_moves_time() -> None:
+    clock = CallableClock(origin=250.0)
+    for _ in range(50):
+        assert clock() == 250.0
+    assert clock.journal() == ()
+    assert clock.elapsed() == 0.0
+    assert clock.advance(0.25, label="stage") == 250.25
+    assert clock() == 250.25
+    assert clock.journal() == (Advancement(0.25, "stage"),)
+
+
+def test_callable_clock_advance_to_charges_one_delta_per_deadline() -> None:
+    clock = CallableClock(origin=100.0)
+    assert clock.advance_to(103.0, label="scheduled-deadline") == 103.0
+    # The same deadline observed again is not a second expenditure, and an
+    # already-passed deadline never rewinds the timeline.
+    assert clock.advance_to(103.0, label="scheduled-deadline") == 103.0
+    assert clock.advance_to(102.5, label="late-observation") == 103.0
+    assert clock.journal() == (Advancement(3.0, "scheduled-deadline"),)
+    assert clock.elapsed() == 3.0
+
+
+@pytest.mark.parametrize("target", [math.nan, math.inf, -math.inf])
+def test_callable_clock_advance_to_rejects_a_non_finite_deadline(
+    target: float,
+) -> None:
+    clock = CallableClock(origin=5.0)
+    with pytest.raises(ValueError, match="absolute time") as raised:
+        clock.advance_to(target, label="scheduled-deadline")
+    assert "scheduled-deadline" in str(raised.value)
+    assert clock() == 5.0 and clock.journal() == () and clock.elapsed() == 0.0
+
+
+def test_callable_clock_injected_seam_keeps_core_validation() -> None:
+    """A component that takes a monotonic callable still gets the shared core."""
+
+    def component_reads(clock: Callable[[], float], times: int) -> list[float]:
+        return [clock() for _ in range(times)]
+
+    clock = CallableClock(origin=7.0)
+    assert component_reads(clock, 400) == [7.0] * 400
+    assert clock.journal() == ()
+    for seconds, _expected in ((-1.0, "negative"), ("2", "non-real")):
+        with pytest.raises((ValueError, TypeError)):
+            clock.advance(seconds, label="defect")
+    assert clock() == 7.0 and clock.journal() == ()
+
+
+def test_callable_clock_elapsed_is_the_journal_sum_at_a_large_epoch() -> None:
+    clock = CallableClock(origin=1.0e12)
+    for _ in range(100):
+        clock.advance(1e-6, label="tiny")
+    assert clock.elapsed() == sum(r.seconds for r in clock.journal())
+    assert len(clock.journal()) == 100
+
+
+def test_callable_clock_concurrent_advances_lose_no_journal_entries() -> None:
+    clock = CallableClock()
+    barrier = threading.Barrier(8)
+
+    def worker() -> None:
+        barrier.wait()
+        for _ in range(25):
+            clock.advance(0.001, label="contended")
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert len(clock.journal()) == 200
+    assert clock.elapsed() == pytest.approx(0.2, abs=1e-9)
+
+
+def test_await_condition_returns_once_the_named_condition_holds() -> None:
+    ready = threading.Event()
+
+    def publish() -> None:
+        time.sleep(0.01)
+        ready.set()
+
+    thread = threading.Thread(target=publish)
+    thread.start()
+    try:
+        await_condition(ready.is_set, 5.0, name="publication barrier")
+    finally:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert ready.is_set()
+
+
+def test_await_condition_expiry_names_the_condition_and_fabricates_nothing() -> None:
+    polls = 0
+
+    def never() -> bool:
+        nonlocal polls
+        polls += 1
+        return False
+
+    with pytest.raises(WatchdogTimeout, match="worker never settles"):
+        await_condition(never, 0.05, name="worker never settles")
+    assert polls > 0, "the ceiling expired without ever observing the condition"
+
+
+def test_await_condition_charges_no_logical_time_and_rejects_a_zero_ceiling() -> None:
+    clock = CallableClock(origin=3.0)
+    before = clock()
+    await_condition(lambda: clock() == before, 0.5, name="pure read gate")
+    assert clock() == before
+    assert clock.journal() == () and clock.elapsed() == 0.0
+    for ceiling in (0, -1.0, math.nan, math.inf):
+        with pytest.raises(ValueError, match="zero_ceiling|readiness wait"):
+            await_condition(lambda: False, ceiling, name="zero_ceiling")
