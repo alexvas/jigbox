@@ -254,19 +254,19 @@ Deliverables: acceptance review, 20 repeated focused passes, final green gate an
 
 ### RED
 
-- [ ] 8.1 Exercise the acceptance checklist against a copied evidence set with one unresolved inventory row, one nonzero verification status and one stale verification result claimed as current after a change to checked code, tests or configuration affecting checks without rerunning the required checks; completion criterion: the local RED record independently rejects each defect with a named reason. Do not alter the actual source candidate or actual evidence to manufacture this result.
+- [x] 8.1 Exercise the acceptance checklist against a copied evidence set with one unresolved inventory row, one nonzero verification status and one stale verification result claimed as current after a change to checked code, tests or configuration affecting checks without rerunning the required checks; completion criterion: the local RED record independently rejects each defect with a named reason. Do not alter the actual source candidate or actual evidence to manufacture this result.
 
 ### GREEN
 
-- [ ] 8.2 Assemble the actual acceptance evidence set; completion criterion: a local index links the reconciled inventory, all phase reviews, probe outcomes and the checked revision with presence of local changes, with no missing required deliverable or temporary mutation left in source.
+- [x] 8.2 Assemble the actual acceptance evidence set; completion criterion: a local index links the reconciled inventory, all phase reviews, probe outcomes and the checked revision with presence of local changes, with no missing required deliverable or temporary mutation left in source.
 
 ### INTROSPECT
 
-- [ ] 8.3 Review the complete change diff against this contract; completion criterion: the local review confirms no production/API/dependency/runner changes, restored original matrix budgets, preserved real integration checks, no weakened fault/ownership assertions and only intended source/documentation changes.
-- [ ] 8.4 Apply the acceptance checklist to the actual evidence set; completion criterion: every criterion rejected in 8.1 is satisfied and the review reports zero unresolved inventory rows or phase deliverables. Final execution results remain pending until VALIDATE and must not be claimed in advance.
+- [x] 8.3 Review the complete change diff against this contract; completion criterion: the local review confirms no production/API/dependency/runner changes, restored original matrix budgets, preserved real integration checks, no weakened fault/ownership assertions and only intended source/documentation changes.
+- [x] 8.4 Apply the acceptance checklist to the actual evidence set; completion criterion: every criterion rejected in 8.1 is satisfied and the review reports zero unresolved inventory rows or phase deliverables. Final execution results remain pending until VALIDATE and must not be claimed in advance.
 
 ### VALIDATE
 
-- [ ] 8.5 Run REPEAT(paths, 20) with paths equal to all migrated/support/enforcement files listed in the inventory, including the complete original fault module; completion criterion: all 20 expanded eight-worker loadfile commands exit 0, all statuses/counts are recorded and no exclusion hides a failing candidate.
-- [ ] 8.6 Run final GATE; completion criterion: actual exit 0 on the final candidate with all mandated checks, only reviewed skips and no unexpected xfails/xpasses.
-- [ ] 8.7 Finalize the local acceptance summary; completion criterion: it names the checked revision, presence of local changes, environment, expanded commands, every repeat status, gate status, result counts, warnings, skip review and limitations, and states acceptance only if all prior tasks are complete on that source state. If checked code, tests or configuration affecting checks changes after 8.5 or 8.6, rerun both before completing this task. Staging and verification-document edits alone require no rerun; content and index fingerprints are optional.
+- [x] 8.5 Run REPEAT(paths, 20) with paths equal to all migrated/support/enforcement files listed in the inventory, including the complete original fault module; completion criterion: all 20 expanded eight-worker loadfile commands exit 0, all statuses/counts are recorded and no exclusion hides a failing candidate.
+- [x] 8.6 Run final GATE; completion criterion: actual exit 0 on the final candidate with all mandated checks, only reviewed skips and no unexpected xfails/xpasses.
+- [x] 8.7 Finalize the local acceptance summary; completion criterion: it names the checked revision, presence of local changes, environment, expanded commands, every repeat status, gate status, result counts, warnings, skip review and limitations, and states acceptance only if all prior tasks are complete on that source state. If checked code, tests or configuration affecting checks changes after 8.5 or 8.6, rerun both before completing this task. Staging and verification-document edits alone require no rerun; content and index fingerprints are optional.
